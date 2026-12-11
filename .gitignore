@@ -1,0 +1,12 @@
+.netlify
+env.env
+captured_photos/
+dataset_feedback/
+ai_memory.json
+_pydeps/
+__pycache__/
+.neon
+node_modules/
+
+.vercel
+.env*

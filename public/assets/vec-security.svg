@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" fill="none">
+  <rect width="320" height="220" fill="#EEF4FF"/>
+  <circle cx="160" cy="110" r="76" fill="#DCEBFF"/>
+  <circle cx="160" cy="110" r="54" fill="#C7DCFF"/>
+  <!-- Flat Geometric Shield -->
+  <path d="M160 36 L222 60 V110 C222 152 194 176 160 190 C126 176 98 152 98 110 V60 L160 36 Z" fill="#1668FF"/>
+  <path d="M160 36 L222 60 V110 C222 152 194 176 160 190 V36 Z" fill="#0F52D6"/>
+  <!-- Crisp White Inner Check Circle -->
+  <circle cx="160" cy="110" r="32" fill="#FFFFFF"/>
+  <path d="M145 110 L156 121 L177 98" stroke="#1668FF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Floating Mini Kraft Parcel Tag -->
+  <g transform="translate(210, 128)">
+    <rect width="54" height="44" rx="10" fill="#FFFFFF"/>
+    <polygon points="27,9 43,18 27,27 11,18" fill="#FBB368"/>
+    <polygon points="11,18 27,27 27,37 11,28" fill="#F39543"/>
+    <polygon points="43,18 27,27 27,37 43,28" fill="#D97435"/>
+  </g>
+  <!-- Floating Mini Camera Lens Pill -->
+  <g transform="translate(56, 56)">
+    <rect width="52" height="38" rx="10" fill="#FFFFFF"/>
+    <circle cx="26" cy="19" r="10" fill="#1D3A8A"/>
+    <circle cx="26" cy="19" r="5" fill="#60A5FA"/>
+    <circle cx="29" cy="16" r="1.8" fill="#FFFFFF"/>
+  </g>
+</svg>

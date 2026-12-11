@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" fill="none">
+  <rect width="320" height="220" fill="#FFF7EE"/>
+  <circle cx="62" cy="48" r="46" fill="#FFEDD5"/>
+  <circle cx="272" cy="182" r="52" fill="#FFE6C7"/>
+  <!-- Shadow -->
+  <ellipse cx="160" cy="176" rx="84" ry="14" fill="#F2D4B0"/>
+  <!-- Flat Geometric Kraft Paper Food Bag -->
+  <g transform="translate(88, 34)">
+    <!-- Side depth -->
+    <polygon points="78,24 106,34 106,134 78,140" fill="#D97A36"/>
+    <!-- Front face -->
+    <polygon points="10,24 78,24 84,140 4,140" fill="#F5A152"/>
+    <!-- Folded top cuff -->
+    <rect x="8" y="16" width="72" height="18" rx="4" fill="#FBB972"/>
+    <!-- Clean Blue Delivery Seal Sticker -->
+    <rect x="33" y="25" width="22" height="22" rx="6" fill="#1668FF"/>
+    <path d="M39 36 L43 40 L50 32" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Subtle bag crease -->
+    <polygon points="10,140 30,96 48,140" fill="#E88D40" opacity="0.5"/>
+  </g>
+  <!-- Flat Geometric Takeaway Cup -->
+  <g transform="translate(194, 78)">
+    <!-- Straw -->
+    <path d="M36,12 L42,-12 L52,-12" stroke="#1668FF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Cup body -->
+    <polygon points="8,24 58,24 50,96 16,96" fill="#FFFFFF" stroke="#DCEBFF" stroke-width="2"/>
+    <!-- Blue sleeve -->
+    <polygon points="10,44 56,44 53,72 13,72" fill="#1668FF"/>
+    <!-- Cute white dot -->
+    <circle cx="33" cy="58" r="6" fill="#FFFFFF"/>
+    <!-- Lid -->
+    <rect x="3" y="14" width="60" height="11" rx="5.5" fill="#DCEBFF"/>
+    <rect x="9" y="8" width="48" height="8" rx="4" fill="#FFFFFF"/>
+  </g>
+</svg>

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#1668FF"/>
+  <!-- Cute minimal geometric box mascot with open top flaps & friendly face (inspired by ParcelGo + Blue Box) -->
+  <!-- Left & Right Back Flaps -->
+  <path d="M16 23 L25 14 L32 18 L23 27 Z" fill="#60A5FA"/>
+  <path d="M48 23 L39 14 L32 18 L41 27 Z" fill="#93C5FD"/>
+  <!-- Inner dark blue cavity -->
+  <polygon points="32,18 45,25 32,32 19,25" fill="#0B3D9E"/>
+  <!-- Box Left Face -->
+  <polygon points="17,26 32,34 32,51 17,43" fill="#FFFFFF"/>
+  <!-- Box Right Face -->
+  <polygon points="47,26 32,34 32,51 47,43" fill="#DCEBFF"/>
+  <!-- Front Flaps -->
+  <path d="M17 26 L32 34 L25 39 L10 31 Z" fill="#FFFFFF" opacity="0.96"/>
+  <path d="M47 26 L32 34 L39 39 L54 31 Z" fill="#EBF3FF"/>
+  <!-- Cute peeking white eyes/smile on front-left face -->
+  <circle cx="22.5" cy="39.2" r="1.9" fill="#1668FF"/>
+  <circle cx="28.3" cy="42.2" r="1.9" fill="#1668FF"/>
+  <path d="M23.7 42.4 Q25.4 44.3 27.1 43.4" stroke="#1668FF" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+  <!-- Small orange tape accent on right face -->
+  <polygon points="38,34.5 42.5,32.1 42.5,39.5 38,41.9" fill="#F59E42"/>
+</svg>

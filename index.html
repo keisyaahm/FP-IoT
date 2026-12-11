@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PaketProof | Pantau &amp; Amankan Paket di Rumah</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <link rel="shortcut icon" href="assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="styles.css?v=20261210e" />
+</head>
+<body>
+  <!-- Halaman Login Ramah Semua Usia -->
+  <div class="login-overlay" id="login-overlay" role="dialog" aria-modal="true" aria-label="Masuk ke PaketProof">
+    <div class="login-split">
+      <div class="login-left">
+        <div class="login-brand">
+          <img src="assets/logo.svg" alt="Logo PaketProof" class="brand-logo-img" />
+          <div>
+            <div class="brand-name">PaketProof</div>
+            <div class="brand-tag">Keamanan Paket Rumah &amp; Kos</div>
+          </div>
+        </div>
+        <div class="auth-tabs" role="tablist">
+          <button type="button" class="auth-tab active" id="tab-auth-login">Masuk</button>
+          <button type="button" class="auth-tab" id="tab-auth-register">Daftar Akun Baru</button>
+        </div>
+
+        <h1 class="login-heading" id="auth-heading">Masuk ke Akun Anda</h1>
+        <p class="login-lead" id="auth-lead">Lihat foto kotak paket, lacak kiriman di peta gratis, dan beri izin pengambilan dari satu tempat.</p>
+
+        <div class="login-error" id="login-error">Nama pengguna atau kata sandi belum cocok.</div>
+
+        <form id="login-form" autocomplete="off">
+          <div class="login-field">
+            <label for="login-username">Nama Pengguna</label>
+            <input id="login-username" class="login-input" type="text" placeholder="Contoh: keisya" required />
+          </div>
+          <div class="login-field">
+            <label for="login-password">Kata Sandi</label>
+            <input id="login-password" class="login-input" type="password" placeholder="Masukkan kata sandi" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-full btn-lg" id="login-submit-btn">Masuk</button>
+          <button type="button" class="btn btn-secondary btn-full" id="login-demo-btn" style="margin-top:10px;">Coba Langsung (Masuk Akun Demo)</button>
+        </form>
+
+        <form id="register-form" autocomplete="off" style="display:none;">
+          <div class="login-field">
+            <label for="reg-name">Nama Lengkap</label>
+            <input id="reg-name" class="login-input" type="text" placeholder="Contoh: Ibu Sari atau Budi" required />
+          </div>
+          <div class="tf-grid">
+            <div class="login-field">
+              <label for="reg-username">Nama Pengguna</label>
+              <input id="reg-username" class="login-input" type="text" placeholder="Contoh: budi01" required />
+            </div>
+            <div class="login-field">
+              <label for="reg-pin">PIN Izin (4 Angka)</label>
+              <input id="reg-pin" class="login-input mono" type="text" maxlength="4" value="1234" placeholder="1234" required />
+            </div>
+          </div>
+          <div class="login-field">
+            <label for="reg-role">Keterangan Rumah / Kos</label>
+            <input id="reg-role" class="login-input" type="text" placeholder="Contoh: Pemilik · Rumah Mulyosari" value="Pemilik · Rumah" />
+          </div>
+          <div class="login-field">
+            <label for="reg-password">Kata Sandi (min. 6 karakter)</label>
+            <input id="reg-password" class="login-input" type="password" placeholder="Buat kata sandi" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-full btn-lg" id="reg-submit-btn">Daftar &amp; Masuk</button>
+        </form>
+
+        <div class="login-hint" id="auth-hint">
+          Mau bikin akun kosong milik sendiri? Klik <strong>Daftar Akun Baru</strong> di atas. Untuk melihat contoh akun yang sudah terisi data, klik <strong>Coba Langsung</strong> (<code>keisya</code> / <code>paketproof123</code>).
+        </div>
+      </div>
+
+      <div class="login-right">
+        <div class="login-illus-frame">
+          <img src="assets/vec-login-hero.svg" alt="Maskot kotak paket PaketProof" />
+        </div>
+        <span class="login-pill">Mudah Dipakai Orang Tua &amp; Anak Muda</span>
+        <h2>Semua paket dan pesanan makanan terpantau aman</h2>
+        <ul class="login-points">
+          <li>
+            <span class="lp-num">1</span>
+            <div>
+              <strong>Foto kotak tampil besar dan jelas</strong>
+              <span>Kamera memotret otomatis saat kurir meletakkan paket atau makanan.</span>
+            </div>
+          </li>
+          <li>
+            <span class="lp-num">2</span>
+            <div>
+              <strong>Beri izin 1 klik sebelum mengambil</strong>
+              <span>Alarm mati sementara 60 detik supaya pengambilan aman tanpa bunyi.</span>
+            </div>
+          </li>
+          <li>
+            <span class="lp-num">3</span>
+            <div>
+              <strong>Lacak resi dan makanan di peta gratis</strong>
+              <span>Cek kiriman Shopee, JNE, J&amp;T, dan GoFood dari satu halaman.</span>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Kerangka Utama Aplikasi (Gaya Bersih & Cerah) -->
+  <div class="app-shell">
+    <!-- Sidebar Kiri Putih Berlabel -->
+    <aside class="sidebar" aria-label="Menu Utama">
+      <div class="sb-brand">
+        <img src="assets/logo.svg" alt="Logo PaketProof" class="brand-logo-img" />
+        <div>
+          <div class="sb-brand-title">PaketProof</div>
+          <div class="sb-brand-sub">Keamanan Paket</div>
+        </div>
+      </div>
+
+      <nav class="sb-nav">
+        <button class="sb-link active" data-view="dashboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          <span>Beranda</span>
+        </button>
+        <button class="sb-link" data-view="packages">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          <span>Paket &amp; Peta</span>
+        </button>
+        <button class="sb-link" data-view="twin3d">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          <span>Kotak 3D</span>
+        </button>
+        <button class="sb-link" data-view="authorize">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+          <span>Izin Ambil</span>
+        </button>
+        <button class="sb-link" data-view="activity">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span>Riwayat</span>
+        </button>
+        <button class="sb-link" data-view="notifications">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span>Notifikasi</span>
+          <span class="sb-badge" id="notif-badge">1</span>
+        </button>
+        <button class="sb-link" data-view="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Alat &amp; Koneksi</span>
+        </button>
+      </nav>
+
+      <!-- Kartu Status Bawah Sidebar -->
+      <div class="sb-promo-card">
+        <img src="assets/vec-security.svg" alt="Kotak PaketProof" class="sb-promo-img" />
+        <div class="sb-promo-body">
+          <div class="sb-promo-title">Status Kotak Paket</div>
+          <div class="sb-promo-sub" id="sb-conn-summary">Siap dihubungkan ke ESP32</div>
+          <button type="button" class="btn btn-primary btn-full" data-jump="settings" style="padding:8px 10px; font-size:12.5px;">Atur Alat</button>
+        </div>
+      </div>
+
+      <button type="button" class="sb-logout-btn" id="sb-logout-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        <span>Keluar Akun</span>
+      </button>
+    </aside>
+
+    <!-- Area Tengah + Header -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="mobile-brand">PaketProof</div>
+          <div>
+            <p class="greeting-kicker" id="greeting-kicker">Selamat pagi,</p>
+            <h1 class="page-heading" id="topbar-title">Keisya</h1>
+            <p class="page-sub" id="topbar-sub">Kondisi kotak paket hari ini. Penjagaan: <strong id="top-prot-label">AKTIF</strong></p>
+          </div>
+        </div>
+
+        <form class="top-search-bar" id="top-search-form" role="search">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#8B97AA" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="top-search-input" placeholder="Cari nama paket, nomor resi, atau GoFood..." />
+          <button type="submit" class="btn btn-primary" style="padding:8px 16px; font-size:13px;">Cari</button>
+        </form>
+
+        <div class="topbar-right">
+          <div class="device-pill" id="device-pill">
+            <span class="dot"></span>
+            <span id="device-pill-text">Kotak 01 · Aktif</span>
+          </div>
+          <button class="icon-circle-btn" data-jump="notifications" title="Lihat Notifikasi" aria-label="Notifikasi">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          </button>
+          <button class="user-pill" id="open-drawer-btn" style="cursor:pointer;">
+            <span class="avatar" id="topbar-avatar">KE</span>
+            <span id="topbar-user-label">Keisya</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- VIEW 1: BERANDA -->
+        <section class="view active" id="view-dashboard">
+          <div class="travenly-grid">
+            <!-- KOLOM TENGAH UTAMA -->
+            <div class="col-stack">
+              <!-- Kartu Panduan Sambung Alat (Muncul Otomatis saat ESP32 Belum Terhubung di Akun Asli) -->
+              <div class="connect-guide-card" id="connect-guide-card" style="display:none;">
+                <div class="connect-guide-left">
+                  <img src="assets/vec-security.svg" alt="Hubungkan ESP32" class="connect-guide-img" />
+                  <div>
+                    <div class="connect-guide-title">Alat ESP32 Belum Terhubung</div>
+                    <p class="connect-guide-sub">
+                      Angka sensor jarak &amp; foto otomatis baru aktif setelah ESP32 dicolok ke laptop dan <code>start_paketproof.bat</code> dijalankan. Menu <strong>Paket &amp; Peta</strong>, <strong>Kotak 3D</strong>, dan <strong>Uji Foto</strong> tetap bisa dipakai sekarang.
+                    </p>
+                  </div>
+                </div>
+                <div class="connect-guide-actions">
+                  <button type="button" class="btn btn-primary" data-jump="settings">Sambungkan Alat Sekarang</button>
+                  <button type="button" class="btn btn-secondary" id="btn-guide-sim">Coba Simulasi</button>
+                </div>
+              </div>
+
+              <!-- Banner Status Ramah Baca -->
+              <div class="pixel-status ps-ok" id="pixel-status-card" role="status">
+                <div class="pixel-left">
+                  <div id="pixel-face-slot" aria-hidden="true"></div>
+                  <div>
+                    <div class="pixel-title" id="pixel-title">Paket Aman di Dalam Kotak</div>
+                    <div class="pixel-sub" id="pixel-sub">Kamera dan sensor jarak sudah memastikan ada paket. Alarm siaga bila diambil tanpa izin.</div>
+                  </div>
+                </div>
+                <button class="btn pixel-close-btn" id="pixel-dismiss-btn">Tutup</button>
+              </div>
+
+              <!-- FITUR UTAMA 1: FOTO KAMERA KOTAK BESAR -->
+              <div class="card hero-cam-card">
+                <div class="sec-head" style="flex-wrap:wrap; gap:10px;">
+                  <div>
+                    <h2 class="sec-title-lg">Foto Kamera Kotak</h2>
+                    <div class="row-sub" id="cam-last-trigger">Belum ada foto diambil. Sambungkan ESP32 atau klik Uji Foto dari Galeri / HP.</div>
+                  </div>
+                  <span class="pill pill-info" id="ai-model-pill">Cloud AI · 0% di ESP32</span>
+                </div>
+
+                <div class="cam-preview cam-preview-hero" id="ov7670-preview">
+                  <div class="cam-overlay-top">
+                    <span class="cam-live-dot" id="cam-mode-badge">FOTO KOTAK</span>
+                    <span class="cam-time-pill mono" id="cam-clock">SIAGA</span>
+                  </div>
+                  <div id="cam-scene-svg" class="cam-stage"></div>
+                  <div class="cam-flash" id="cam-flash"></div>
+                  <div class="cam-box-tag">
+                    <span id="cam-detect-label">OV7670: Area Kosong (Siaga)</span>
+                    <span class="mono" id="cam-state-label">SIAGA</span>
+                  </div>
+                </div>
+
+                <!-- Panel Hasil AI + Tombol Aksi Langsung -->
+                <div class="ai-hero-panel" id="ai-verdict-box">
+                  <div class="ai-hero-top">
+                    <div>
+                      <div class="ai-hero-label">Hasil Pengecekan AI Kamera</div>
+                      <div class="ai-hero-reason" id="ai-reason-line">AI mengenali kardus paket, bungkus olshop, dan kantong makanan GoFood/GrabFood.</div>
+                    </div>
+                  </div>
+
+                  <div class="cam-big-actions">
+                    <button type="button" class="btn btn-primary" id="btn-snap-cam">Ambil Foto</button>
+                    <button type="button" class="btn btn-secondary" id="btn-test-ai">Uji Foto Galeri</button>
+                    <button type="button" class="btn btn-solid-green" id="btn-train-pkg">Benar, Paket</button>
+                    <button type="button" class="btn btn-solid-amber" id="btn-train-nonpkg">Bukan Paket</button>
+                    <input type="file" id="ai-upload-input" accept="image/*" style="display:none;" />
+                  </div>
+                  <div class="ai-train-foot" id="ai-train-count">Koreksi pemilik tersimpan: 0 contoh</div>
+                </div>
+              </div>
+
+              <!-- FITUR UTAMA 2: SIMULASI 3D ALAT WALL-45 (SELALU TERLIHAT DI BERANDA) -->
+              <div class="card hero-cam-card" id="hero-card">
+                <div class="sec-head" style="flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                  <div>
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                      <h2 class="sec-title-lg" id="hero-title">Simulasi 3D Alat (Wall-45)</h2>
+                      <span class="pill pill-info" id="hero-chip">SIAGA</span>
+                    </div>
+                    <div class="row-sub" id="hero-desc">Casing putih PETG 114x88x46 mm · kamera OV7670 miring 45° + sensor ultrasonik lurus ke bawah.</div>
+                  </div>
+                  <div class="hero-cta-row">
+                    <button class="btn btn-primary" id="hero-primary-btn" style="padding:8px 14px; font-size:12.5px;">Izinkan Ambil Paket</button>
+                    <button class="btn btn-warn" id="hero-mute-btn" style="display:none; padding:8px 14px; font-size:12.5px;">Bisukan 60 dtk</button>
+                    <button type="button" class="btn btn-secondary" data-jump="twin3d" style="padding:8px 14px; font-size:12.5px;">Layar 3D Besar &rarr;</button>
+                  </div>
+                </div>
+
+                <div id="beranda-3d-host">
+                  <div class="twin-wrap twin-wrap-hero" id="twin-wrap">
+                    <div class="twin-hud-top">
+                      <span class="hud-pill mono" id="twin-dist-hud">Jarak: 45.0 cm</span>
+                      <span class="hud-pill" id="twin-cam-hud">Wall-45 · Kamera 45°</span>
+                    </div>
+                    <div class="twin-canvas" id="twin-3d-mount"></div>
+                    <div class="twin-hud-bottom">
+                      <button class="hud-btn active" data-cam="miring">Miring</button>
+                      <button class="hud-btn" data-cam="depan">Depan</button>
+                      <button class="hud-btn" data-cam="samping">Samping</button>
+                      <button class="hud-btn" data-cam="atas">Atas</button>
+                      <button class="hud-btn" id="btn-zoom-in">Dekat +</button>
+                      <button class="hud-btn" id="btn-zoom-out">Jauh -</button>
+                      <button class="hud-btn" id="btn-xray">Lihat Isi</button>
+                      <button class="hud-btn" id="btn-expand-3d">Layar Penuh</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 3 KARTU ILUSTRASI FITUR CEPAT (GAYA TRAVENLY) -->
+              <div>
+                <div class="sec-head" style="margin-bottom:12px;">
+                  <h3 class="sec-title">Akses Cepat PaketProof</h3>
+                  <button class="link-btn" data-jump="packages">Buka Peta Lacak &rarr;</button>
+                </div>
+                <div class="illus-card-row">
+                  <button type="button" class="illus-card" data-jump="packages">
+                    <img src="assets/vec-parcel.svg" alt="Paket Olshop" class="illus-card-img" />
+                    <div class="illus-card-float">
+                      <div>
+                        <div class="illus-card-title">Lacak Paket Olshop</div>
+                        <div class="illus-card-sub">Shopee, JNE, J&amp;T di peta gratis</div>
+                      </div>
+                      <span class="illus-go-dot">&rarr;</span>
+                    </div>
+                  </button>
+
+                  <button type="button" class="illus-card" id="quick-food-jump">
+                    <img src="assets/vec-food.svg" alt="Pesanan Makanan" class="illus-card-img" />
+                    <div class="illus-card-float">
+                      <div>
+                        <div class="illus-card-title">Pesanan Makanan</div>
+                        <div class="illus-card-sub">GoFood, GrabFood, ShopeeFood</div>
+                      </div>
+                      <span class="illus-go-dot">&rarr;</span>
+                    </div>
+                  </button>
+
+                  <button type="button" class="illus-card" data-jump="authorize">
+                    <img src="assets/vec-security.svg" alt="Izin Ambil Paket" class="illus-card-img" />
+                    <div class="illus-card-float">
+                      <div>
+                        <div class="illus-card-title">Izin &amp; Keamanan</div>
+                        <div class="illus-card-sub">PIN 60 detik &amp; alarm otomatis</div>
+                      </div>
+                      <span class="illus-go-dot">&rarr;</span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <!-- 4 RINGKASAN KONDISI KOTAK -->
+              <div class="stat-grid">
+                <div class="stat-tile">
+                  <div class="stat-top">
+                    <div class="stat-icon kraft">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                    </div>
+                    <span class="pill pill-parcel" id="tile-pkg-pill">DIJAGA</span>
+                  </div>
+                  <div class="stat-val" id="tile-pkg-val">Ada Paket</div>
+                  <div class="stat-lbl">Kondisi Kotak</div>
+                </div>
+
+                <div class="stat-tile">
+                  <div class="stat-top">
+                    <div class="stat-icon">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                    </div>
+                    <span class="pill pill-info">SENSOR</span>
+                  </div>
+                  <div class="stat-val mono" id="tile-dist-val">18.5 cm</div>
+                  <div class="stat-lbl">Jarak Benda</div>
+                </div>
+
+                <div class="stat-tile">
+                  <div class="stat-top">
+                    <div class="stat-icon safe" id="tile-alarm-icon">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/></svg>
+                    </div>
+                    <span class="pill pill-safe" id="tile-alarm-pill">DIAM</span>
+                  </div>
+                  <div class="stat-val" id="tile-alarm-val">Siaga</div>
+                  <div class="stat-lbl">Suara Alarm</div>
+                </div>
+
+                <div class="stat-tile">
+                  <div class="stat-top">
+                    <div class="stat-icon">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    </div>
+                    <span class="pill pill-info" id="tile-prot-pill">AKTIF</span>
+                  </div>
+                  <div class="stat-val" id="tile-prot-val">Aktif</div>
+                  <div class="stat-lbl">Penjagaan</div>
+                </div>
+              </div>
+
+              <!-- Alur Paket + Kejadian Terbaru -->
+              <div class="bottom-split">
+                <div class="card">
+                  <div class="sec-head">
+                    <h3 class="sec-title">Alur Paket Saat Ini</h3>
+                    <span class="pill pill-info" id="stepper-pill">Tahap 2 / 4</span>
+                  </div>
+                  <div class="stepper" id="package-stepper"></div>
+                </div>
+
+                <div class="card">
+                  <div class="sec-head">
+                    <h3 class="sec-title">Kejadian Terbaru</h3>
+                    <button class="link-btn" data-jump="activity">Lihat semua</button>
+                  </div>
+                  <table class="log-table">
+                    <thead>
+                      <tr>
+                        <th>JAM</th>
+                        <th>KEJADIAN</th>
+                        <th>JARAK</th>
+                        <th>STATUS</th>
+                      </tr>
+                    </thead>
+                    <tbody id="recent-activity-table"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Simulasi Interaktif (Bisa Langsung Dicoba Dengan Suara Alarm Asli) -->
+              <div class="card">
+                <div class="sec-head" style="margin-bottom:6px;">
+                  <h3 class="sec-title">Coba Simulasi Cara Kerja</h3>
+                  <span class="pill pill-safe">Langsung Jalan di Web</span>
+                </div>
+                <p class="row-sub" style="margin:0 0 10px;">Belum colok alat ESP32? Klik tombol di bawah untuk menguji deteksi paket, benda asing, dan suara alarm.</p>
+                <div class="sim-strip" style="margin-top:0; padding-top:0; border-top:none; grid-template-columns:repeat(4, 1fr);">
+                  <button class="sim-mini" id="sim-arrive">1. Paket Datang</button>
+                  <button class="sim-mini" id="sim-foreign">2. Barang Bukan Paket</button>
+                  <button class="sim-mini" id="sim-pickup">3. Paket Diambil</button>
+                  <button class="sim-mini" id="sim-offline">4. Tes Putus Koneksi</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- KOLOM KANAN SCENIC (GAYA TRAVENLY: PROFIL + IZIN AMBIL + KIRIMAN AKTIF) -->
+            <aside class="scenic-right-panel">
+              <div class="scenic-profile-head">
+                <div class="scenic-avatar" id="sb-avatar">KE</div>
+                <div class="scenic-name" id="sb-user-name">Keisya</div>
+                <div class="scenic-role" id="sb-user-role">Pemilik · Kamar Kos 01</div>
+                <button type="button" class="scenic-edit-btn" id="btn-open-profile-modal">Edit Profil</button>
+              </div>
+
+              <!-- Kartu Izin Ambil Paket (Floating Putih Jelas) -->
+              <div class="scenic-card">
+                <div class="sec-head" style="margin-bottom:6px;">
+                  <h3 class="sec-title" style="font-size:15px;">Izin Ambil Paket</h3>
+                  <span class="pill pill-info" id="quick-auth-pill">BELUM DIIZINKAN</span>
+                </div>
+
+                <div class="gauge-box" style="padding:2px 0 8px;">
+                  <svg class="gauge-svg" viewBox="0 0 240 135" style="width:185px; height:104px;">
+                    <path d="M 24 120 A 96 96 0 0 1 216 120" fill="none" stroke="#E5EEFF" stroke-width="22" stroke-linecap="round"/>
+                    <path id="gauge-arc" d="M 24 120 A 96 96 0 0 1 216 120" fill="none" stroke="#1668FF" stroke-width="22" stroke-linecap="round" stroke-dasharray="301.6" stroke-dashoffset="301.6"/>
+                    <g id="gauge-needle" transform="rotate(-90 120 120)">
+                      <line x1="120" y1="120" x2="120" y2="38" stroke="#182032" stroke-width="3.5" stroke-linecap="round"/>
+                    </g>
+                    <circle cx="120" cy="120" r="10" fill="#182032"/>
+                    <circle cx="120" cy="120" r="4.5" fill="#FFFFFF"/>
+                  </svg>
+                  <div class="gauge-value" id="gauge-value" style="font-size:20px;">Sedang Dijaga</div>
+                  <div class="gauge-sub" id="gauge-sub">Beri izin dulu sebelum mengambil paket.</div>
+                </div>
+
+                <div class="dur-row" id="quick-dur-group" style="margin:8px 0 10px;">
+                  <button type="button" class="dur-btn" data-sec="30">30 dtk</button>
+                  <button type="button" class="dur-btn selected" data-sec="60">60 dtk</button>
+                  <button type="button" class="dur-btn" data-sec="120">120 dtk</button>
+                </div>
+
+                <button class="btn btn-primary btn-full btn-lg" id="quick-auth-btn">
+                  <span id="quick-auth-btn-label">Izinkan Ambil Paket</span>
+                  <span class="toggle-tag" id="quick-auth-tag">OFF</span>
+                </button>
+              </div>
+
+              <!-- Kartu Kontrol Alarm -->
+              <div class="scenic-card">
+                <div class="sec-head" style="margin-bottom:6px;">
+                  <h3 class="sec-title" style="font-size:14.5px;">Kontrol Alarm</h3>
+                  <span class="pill pill-safe" id="alarm-ctrl-pill">SIAGA</span>
+                </div>
+                <p class="row-sub" id="alarm-ctrl-note" style="margin:0 0 8px;">
+                  Alarm berbunyi bila paket diangkat tanpa izin.
+                </p>
+                <div class="alarm-btn-row" style="margin-top:0;">
+                  <button class="btn btn-secondary" id="ctrl-reset-btn" style="padding:9px 10px; font-size:12.5px;">Reset / Siaga</button>
+                  <button class="btn btn-warn" id="ctrl-mute-btn" disabled style="padding:9px 10px; font-size:12.5px;">Bisukan 60 dtk</button>
+                </div>
+              </div>
+
+              <!-- Daftar Kiriman Aktif Mini (Klik -> Langsung Buka Peta!) -->
+              <div class="scenic-trips">
+                <div class="scenic-trips-head">
+                  <span>Kiriman Aktif</span>
+                  <button type="button" class="scenic-link-btn" data-jump="packages">Lihat Peta</button>
+                </div>
+                <div class="scenic-trip-list" id="scenic-trip-list"></div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- VIEW 2: PAKET SAYA & PETA LACAK GRATIS -->
+        <section class="view" id="view-packages">
+          <div class="track-layout">
+            <!-- Kolom Kiri: Peta Lacak + Paket di Dalam Kotak (Rapi Sejajar Tanpa Celah Kosong) -->
+            <div class="col-stack">
+              <div class="card track-map-card">
+              <div class="sec-head">
+                <div>
+                  <h3 class="sec-title">Peta Lacak Paket &amp; Makanan</h3>
+                  <p class="row-sub" style="margin:2px 0 0;">Peta gratis OpenStreetMap tanpa biaya langganan, terhubung ke lokasi Kotak PaketProof Anda.</p>
+                </div>
+                <span class="pill pill-safe" id="track-map-badge">Peta Gratis · Aktif</span>
+              </div>
+
+              <div class="track-selected-bar" id="track-selected-bar">
+                <div>
+                  <div class="track-sel-title" id="track-sel-name">Sepatu Olahraga (Shopee)</div>
+                  <div class="track-sel-meta mono" id="track-sel-meta">SPX · SPXID049281726 · Jakarta ke Surabaya</div>
+                </div>
+                <span class="pill pill-info" id="track-sel-stage-pill">Diantar Kurir</span>
+              </div>
+
+              <div id="tracking-map" class="tracking-map" aria-label="Peta rute pengiriman paket"></div>
+
+              <div class="track-stage-label">Posisi Pengiriman Saat Ini (klik tahap untuk memperbarui):</div>
+              <div class="track-stage-row" id="track-stage-row">
+                <button type="button" class="stage-btn" data-stage="1">1. Dikirim</button>
+                <button type="button" class="stage-btn" data-stage="2">2. Gudang Sortir</button>
+                <button type="button" class="stage-btn" data-stage="3">3. Diantar Kurir</button>
+                <button type="button" class="stage-btn" data-stage="4">4. Tiba di Kotak</button>
+              </div>
+
+              <div class="track-action-row">
+                <button type="button" class="btn btn-primary" id="btn-sync-api">Lacak Resi Real-Time</button>
+                <button type="button" class="btn btn-secondary" id="btn-cek-resi">Cek Resi Resmi (Gratis)</button>
+                <button type="button" class="btn btn-secondary" id="btn-open-share" style="display:none;">Buka Live Map Ojol</button>
+                <button type="button" class="btn btn-solid-green" id="btn-mark-arrived">Tandai Tiba di Kotak</button>
+              </div>
+
+              <div class="track-history-box" id="track-history-box" style="display:none;">
+                <div class="track-history-head">Riwayat Perjalanan Asli Kurir</div>
+                <div class="track-history-list" id="track-history-list"></div>
+              </div>
+
+              <details class="bb-key-box" id="bb-key-details">
+                <summary>Pengaturan Lacak Resi Otomatis (100% Gratis via BinderByte) <span class="pill pill-info" id="bb-key-status">Belum Diisi</span></summary>
+                <p class="row-sub" style="margin:8px 0 10px;">
+                  Supaya status resi Shopee (SPX), JNE, J&amp;T, dan SiCepat langsung masuk ke peta tanpa buka aplikasi lain: daftar akun gratis di <a href="https://binderbyte.com" target="_blank" rel="noopener" style="color:#1668FF; font-weight:700;">binderbyte.com</a>, salin API Key gratisnya, lalu tempel 1x di sini (tersimpan hanya di browser Anda).
+                </p>
+                <div class="bb-key-row">
+                  <input id="bb-key-input" class="tf-input mono" type="password" placeholder="Tempel API Key gratis BinderByte di sini..." />
+                  <button type="button" class="btn btn-primary" id="btn-save-bb-key" style="padding:10px 14px; font-size:13px;">Simpan Key</button>
+                </div>
+              </details>
+
+              <div class="notice-note" id="track-api-note" style="margin-top:10px;">
+                Tempel nomor resi Shopee/olshop atau nama resto GoFood/GrabFood di kanan, lalu klik <strong>Lacak Resi Real-Time</strong> atau <strong>Cek Resi Resmi</strong>.
+              </div>
+              </div>
+
+              <div class="card">
+                <div class="sec-head">
+                  <h3 class="sec-title">Paket di Dalam Kotak Hari Ini</h3>
+                  <span class="pill pill-parcel" id="pkg-count-pill">0 Paket</span>
+                </div>
+                <div class="pkg-grid" id="my-packages-grid"></div>
+              </div>
+            </div>
+
+            <!-- Kolom Kanan: Daftar Lacak + Form Tambah + Ukuran Paket -->
+            <div class="col-stack">
+              <div class="card">
+                <div class="sec-head">
+                  <h3 class="sec-title">Daftar Lacak Aktif</h3>
+                  <span class="pill pill-parcel" id="track-count-pill">2 Kiriman</span>
+                </div>
+                <div class="track-list" id="tracked-parcel-list"></div>
+              </div>
+
+              <div class="card">
+                <div class="sec-head">
+                  <h3 class="sec-title">Tambah Paket atau Makanan</h3>
+                </div>
+                <form id="track-add-form" class="track-form">
+                  <div class="tf-field">
+                    <label for="tf-name">Nama Paket / Pesanan</label>
+                    <input id="tf-name" class="tf-input" type="text" placeholder="Contoh: Baju Shopee atau Mie Gacoan GoFood" required />
+                  </div>
+                  <div class="tf-grid">
+                    <div class="tf-field">
+                      <label for="tf-type">Jenis Kiriman</label>
+                      <select id="tf-type" class="tf-input">
+                        <option value="paket">Paket Olshop</option>
+                        <option value="makanan">Makanan &amp; Minuman</option>
+                      </select>
+                    </div>
+                    <div class="tf-field">
+                      <label for="tf-courier">Kurir / Layanan (Otomatis)</label>
+                      <select id="tf-courier" class="tf-input">
+                        <option value="spx">Shopee Express (SPX)</option>
+                        <option value="jne">JNE</option>
+                        <option value="jnt">J&amp;T Express</option>
+                        <option value="sicepat">SiCepat</option>
+                        <option value="anteraja">Anteraja</option>
+                        <option value="ninja">Ninja Xpress</option>
+                        <option value="ide">ID Express</option>
+                        <option value="pos">Pos Indonesia</option>
+                        <option value="gofood">GoFood</option>
+                        <option value="grabfood">GrabFood</option>
+                        <option value="shopeefood">ShopeeFood</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="tf-grid">
+                    <div class="tf-field">
+                      <label for="tf-awb">Nomor Resi / Kode Order</label>
+                      <input id="tf-awb" class="tf-input mono" type="text" placeholder="Contoh: SPXID049281..." required />
+                    </div>
+                    <div class="tf-field">
+                      <label for="tf-origin">Kota / Nama Resto Asal</label>
+                      <input id="tf-origin" class="tf-input" type="text" list="origin-presets" placeholder="Contoh: Jakarta atau Gubeng Surabaya" value="Jakarta" />
+                      <datalist id="origin-presets">
+                        <option value="Jakarta"></option>
+                        <option value="Bandung"></option>
+                        <option value="Tangerang"></option>
+                        <option value="Bekasi"></option>
+                        <option value="Semarang"></option>
+                        <option value="Yogyakarta"></option>
+                        <option value="Solo"></option>
+                        <option value="Malang"></option>
+                        <option value="Sidoarjo"></option>
+                        <option value="Surabaya Pusat, Gubeng"></option>
+                        <option value="Surabaya Timur, Mulyosari"></option>
+                        <option value="Surabaya Barat"></option>
+                      </datalist>
+                    </div>
+                  </div>
+                  <div class="tf-field">
+                    <label for="tf-share-url">Link Lacak / Share dari Aplikasi (Opsional, cocok untuk GoFood/GrabFood)</label>
+                    <input id="tf-share-url" class="tf-input" type="url" placeholder="Tempel link share tracking GoFood/GrabFood/Shopee jika ada" />
+                  </div>
+                  <button type="submit" class="btn btn-primary btn-full">Tambah &amp; Lacak di Peta</button>
+                </form>
+              </div>
+
+              <div class="card">
+                <div class="sec-head">
+                  <h3 class="sec-title">Perkiraan Ukuran Paket</h3>
+                </div>
+                <p class="row-sub" style="margin-top:0;">Pilih perkiraan ukuran kardus atau kantong makanan yang Anda tunggu hari ini.</p>
+                <div class="size-row" id="size-group">
+                  <button type="button" class="size-pill" data-size="Kecil">Kecil</button>
+                  <button type="button" class="size-pill selected" data-size="Sedang">Sedang</button>
+                  <button type="button" class="size-pill" data-size="Besar">Besar</button>
+                </div>
+                <div class="kv-row"><span class="kv-key">Status di Kotak</span><span class="kv-val" id="pkg-active-name">Belum ada paket</span></div>
+                <div class="kv-row"><span class="kv-key">Ukuran Dipilih</span><span class="kv-val" id="selected-size-label">Sedang (20 - 25 cm)</span></div>
+                <div class="kv-row"><span class="kv-key">Ukuran Area Kotak</span><span class="kv-val mono">30 x 30 cm</span></div>
+                <div style="margin-top:14px;">
+                  <button class="btn btn-primary btn-full btn-lg" id="pkg-auth-btn">Izinkan Ambil Paket</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2B: KOTAK 3D KHUSUS (TAMPILAN BESAR WALL-45) -->
+        <section class="view" id="view-twin3d">
+          <div class="track-layout">
+            <div class="card">
+              <div class="sec-head">
+                <div>
+                  <h3 class="sec-title">Tampilan 3D Alat PaketProof (Wall-45)</h3>
+                  <p class="row-sub" style="margin:2px 0 0;">Seret untuk memutar 360 derajat, scroll untuk zoom, atau klik <strong>Lihat Isi</strong> untuk melihat PCB 5x7 cm + ESP32 di dalam casing.</p>
+                </div>
+                <span class="pill pill-info">PETG Putih · 114x88x46 mm</span>
+              </div>
+              <div id="full-3d-host" class="full-3d-host"></div>
+            </div>
+
+            <div class="col-stack">
+              <div class="card">
+                <div class="sec-head">
+                  <h3 class="sec-title">Spesifikasi Fisik Alat</h3>
+                </div>
+                <div class="kv-row"><span class="kv-key">Casing 3D</span><span class="kv-val mono">114 x 88 x 46 mm (PETG Putih)</span></div>
+                <div class="kv-row"><span class="kv-key">Pemasangan</span><span class="kv-val">Double Tape 3M VHB (Tanpa Bor)</span></div>
+                <div class="kv-row"><span class="kv-key">Kamera</span><span class="kv-val mono">OV7670 Miring 45° + Klem Depan</span></div>
+                <div class="kv-row"><span class="kv-key">Sensor Jarak</span><span class="kv-val mono">HC-SR04 Lurus 90° ke Bawah</span></div>
+                <div class="kv-row"><span class="kv-key">Alarm Suara</span><span class="kv-val">Active Buzzer 12 mm (Depan Atas)</span></div>
+                <div class="kv-row"><span class="kv-key">Otak &amp; PCB</span><span class="kv-val mono">ESP32 USB-C + PCB FR4 5x7 cm</span></div>
+              </div>
+
+              <div class="card">
+                <div class="sec-head">
+                  <h3 class="sec-title">Uji Reaksi 3D Langsung</h3>
+                </div>
+                <p class="row-sub" style="margin:0 0 10px;">Klik tombol di bawah untuk melihat perubahan sinar sensor, kardus paket, benda asing, dan alarm di model 3D.</p>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                  <button type="button" class="btn btn-primary" id="twin3d-sim-arrive" style="padding:10px; font-size:12.5px;">Taruh Paket</button>
+                  <button type="button" class="btn btn-secondary" id="twin3d-sim-foreign" style="padding:10px; font-size:12.5px;">Taruh Botol (Asing)</button>
+                  <button type="button" class="btn btn-warn" id="twin3d-sim-pickup" style="padding:10px; font-size:12.5px;">Angkat Tanpa Izin</button>
+                  <button type="button" class="btn btn-secondary" id="twin3d-sim-reset" style="padding:10px; font-size:12.5px;">Kosongkan / Reset</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: RIWAYAT -->
+        <section class="view" id="view-activity">
+          <div class="card">
+            <div class="sec-head">
+              <h3 class="sec-title">Catatan Kejadian</h3>
+              <div class="filter-bar" id="activity-filters">
+                <button class="chip active" data-filter="all">Semua</button>
+                <button class="chip" data-filter="detect">Paket Masuk</button>
+                <button class="chip" data-filter="auth">Izin Ambil</button>
+                <button class="chip" data-filter="alert">Peringatan</button>
+              </div>
+            </div>
+            <table class="log-table">
+              <thead>
+                <tr>
+                  <th>JAM</th>
+                  <th>KEJADIAN</th>
+                  <th>JARAK</th>
+                  <th>STATUS</th>
+                </tr>
+              </thead>
+              <tbody id="full-activity-table"></tbody>
+            </table>
+            <div class="notice-note">
+              Setiap kejadian dicatat otomatis sesuai jam di perangkat Anda (WIB).
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: IZIN AMBIL -->
+        <section class="view" id="view-authorize">
+          <div class="two-col">
+            <div class="card">
+              <div class="sec-head">
+                <h3 class="sec-title">Beri Izin Pengambilan</h3>
+                <span class="pill pill-info" id="auth-state-pill">BELUM DIIZINKAN</span>
+              </div>
+              <div class="notice-note" id="auth-detail-banner" style="margin-top:0; margin-bottom:16px;">
+                Tekan tombol di bawah ini sebelum Anda atau keluarga mengambil paket dari kotak.
+              </div>
+              <div class="connect-mini-alert" id="auth-connect-alert" style="display:none;">
+                <span>Alat ESP32 belum terhubung. Sambungkan alat dulu supaya tombol PIN bisa dikirim ke kotak.</span>
+                <button type="button" class="btn btn-primary" data-jump="settings" style="padding:8px 14px; font-size:12.5px;">Sambungkan Alat</button>
+              </div>
+              <div class="dur-row" id="page-dur-group">
+                <button type="button" class="dur-btn" data-sec="30">30 detik</button>
+                <button type="button" class="dur-btn selected" data-sec="60">60 detik</button>
+                <button type="button" class="dur-btn" data-sec="120">120 detik</button>
+              </div>
+              <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                <button class="btn btn-primary btn-lg" id="page-auth-btn">
+                  <span id="page-auth-btn-label">Izinkan Ambil Paket</span>
+                  <span class="toggle-tag" id="page-auth-tag">OFF</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="sec-head"><h3 class="sec-title">Cara Kerja Izin Ambil</h3></div>
+              <img src="assets/vec-security.svg" alt="Ilustrasi keamanan paket" style="width:100%; height:150px; object-fit:cover; border-radius:14px; margin-bottom:14px;" />
+              <ol class="step-list">
+                <li class="step-item"><span class="step-num">1</span><span>Pilih lama waktu izin (default 60 detik) lalu klik <strong>Izinkan Ambil Paket</strong>.</span></li>
+                <li class="step-item"><span class="step-num">2</span><span>Masukkan 4 digit PIN pemilik (demo: <span class="mono">1234</span>) untuk keamanan.</span></li>
+                <li class="step-item"><span class="step-num">3</span><span>Perintah izin dikirim ke alat ESP32 di kotak.</span></li>
+                <li class="step-item"><span class="step-num">4</span><span>Alarm berhenti sementara, jadi Anda bisa mengambil paket dengan tenang.</span></li>
+              </ol>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: NOTIFIKASI -->
+        <section class="view" id="view-notifications">
+          <div class="card">
+            <div class="sec-head">
+              <h3 class="sec-title">Pemberitahuan</h3>
+              <button class="link-btn" id="mark-read-btn">Tandai semua sudah dibaca</button>
+            </div>
+            <div class="list-rows" id="notif-list"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 6: ALAT & KONEKSI -->
+        <section class="view" id="view-settings">
+          <div class="two-col">
+            <div class="card">
+              <div class="sec-head">
+                <h3 class="sec-title">Sambungkan Alat ESP32</h3>
+                <span class="pill pill-safe" id="set-conn-pill">Siap</span>
+              </div>
+              <div class="notice-note" style="margin-top:0; margin-bottom:14px;">
+                <strong>Langkah cepat:</strong> 1) Colok kabel USB-C ESP32 ke laptop, 2) Dobel klik <code>start_paketproof.bat</code>, 3) Klik <strong>Scan Port</strong> lalu <strong>Hubungkan ESP32</strong> di bawah.
+              </div>
+              <div class="serial-bar" style="margin-top:0; margin-bottom:14px;">
+                <select id="serial-port-select" class="serial-select">
+                  <option value="">Otomatis cari USB ESP32</option>
+                </select>
+                <button type="button" class="btn btn-secondary" id="btn-refresh-ports" style="padding:10px 14px; font-size:13px;">Scan Port</button>
+                <button type="button" class="btn btn-primary" id="btn-connect-serial" style="padding:10px 14px; font-size:13px;">Hubungkan ESP32</button>
+              </div>
+              <div class="kv-row"><span class="kv-key">Status Server Laptop</span><span class="kv-val" id="set-wifi">Mode Web Mandiri</span></div>
+              <div class="kv-row"><span class="kv-key">Database Cloud (Neon)</span><span class="kv-val mono" id="set-db-status">Mengecek koneksi...</span></div>
+              <div class="kv-row"><span class="kv-key">Koneksi Kabel ESP32</span><span class="kv-val mono" id="set-serial-info">Belum terhubung (USB 460800)</span></div>
+              <div class="kv-row"><span class="kv-key">Layanan Cloud AI</span><span class="kv-val mono" id="set-mqtt">api.arilo.id (deepseek-v4.1-flash)</span></div>
+              <div class="kv-row"><span class="kv-key">Beban AI di ESP32</span><span class="kv-val mono" style="color:#16A34A;">0% (aman &amp; ringan)</span></div>
+              <div class="kv-row"><span class="kv-key">Koreksi AI Tersimpan</span><span class="kv-val mono" id="set-train-samples">0 contoh</span></div>
+
+              <div class="bb-key-box" style="margin-top:14px;">
+                <div style="font-weight:700; margin-bottom:6px;">API Key Cloud Vision AI (Opsional di Web Tanpa Laptop)</div>
+                <div class="row-sub" style="margin-bottom:8px;">API key Cloud AI sudah terpasang otomatis di server Vercel dan <code>env.env</code> laptop. Kolom ini opsional bila ingin memakai API key Arilo lain.</div>
+                <div class="bb-key-row">
+                  <input id="arilo-key-input" class="tf-input mono" type="password" placeholder="arilo_..." />
+                  <button type="button" class="btn btn-primary" id="btn-save-arilo-key" style="padding:10px 14px; font-size:13px;">Simpan</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="sec-head"><h3 class="sec-title">Kondisi Sensor &amp; Alarm</h3></div>
+              <div class="kv-row"><span class="kv-key">Jarak Benda (HC-SR04)</span><span class="kv-val mono" id="set-dist">18.5 cm</span></div>
+              <div class="kv-row"><span class="kv-key">Pin Ultrasonik</span><span class="kv-val mono" id="set-us-pins">TRIG GPIO 5 / ECHO GPIO 17</span></div>
+              <div class="kv-row"><span class="kv-key">Kamera Kotak</span><span class="kv-val mono" id="set-cam">OV7670 (45° · Viterbi Repair)</span></div>
+              <div class="kv-row">
+                <span class="kv-key">Rotasi Foto OV7670</span>
+                <select id="cam-rotate-select" class="tf-input mono" style="width:auto; padding:5px 10px; font-size:12.5px;">
+                  <option value="0">0° (Normal)</option>
+                  <option value="90">90° Searah Jarum Jam</option>
+                  <option value="180">180° Terbalik</option>
+                  <option value="270">270° Searah Jarum Jam</option>
+                </select>
+              </div>
+              <div class="kv-row"><span class="kv-key">Broker MQTT</span><span class="kv-val mono" id="set-mqtt-broker">broker.hivemq.com (paket_aman/*)</span></div>
+              <div class="kv-row"><span class="kv-key">Status Penjagaan</span><span class="kv-val mono" id="set-prot">AKTIF</span></div>
+              <div class="kv-row"><span class="kv-key">Suara Alarm</span><span class="kv-val" id="set-buzzer">Diam (Siaga)</span></div>
+              <div class="kv-row"><span class="kv-key">Status Sistem</span><span class="kv-val mono" id="set-state">PROTECTED</span></div>
+              <div style="display:flex; gap:10px; margin-top:18px; flex-wrap:wrap;">
+                <button class="btn btn-primary" id="test-buzzer-btn">Tes Bunyi Alarm (1 dtk)</button>
+                <button class="btn btn-secondary" id="reset-alarm-btn">Kalibrasi Ulang / Reset</button>
+              </div>
+              <div class="notice-note">Kalau kotak baru dipindah tempatnya, tekan <strong>Kalibrasi Ulang / Reset</strong> saat kotak kosong.</div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Navigasi Bawah Khusus HP -->
+  <nav class="mobile-nav" aria-label="Menu Mobile">
+    <button class="active" data-view="dashboard">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      Beranda
+    </button>
+    <button data-view="packages">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+      Peta
+    </button>
+    <button data-view="authorize">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      Izin
+    </button>
+    <button data-view="activity">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      Riwayat
+    </button>
+    <button data-view="settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.9 4.9l2.1 2.1m10 10l2.1 2.1M2 12h3m14 0h3M4.9 19.1l2.1-2.1m10-10l2.1-2.1"/></svg>
+      Alat
+    </button>
+  </nav>
+
+  <!-- Panel Profil & Keluar -->
+  <div class="drawer-backdrop" id="profile-drawer">
+    <div class="drawer">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <div style="font-weight:800; font-size:17px; color:#162238;" id="drawer-user-name">Keisya</div>
+          <div style="font-size:12.5px; color:#546582;" id="drawer-user-role">Pemilik · Kamar Kos 01</div>
+        </div>
+        <button class="drawer-close-btn" id="close-drawer-btn" aria-label="Tutup menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <button class="drawer-item" data-drawer-view="dashboard">Beranda</button>
+      <button class="drawer-item" data-drawer-view="packages">Paket &amp; Peta</button>
+      <button class="drawer-item" data-drawer-view="twin3d">Kotak 3D</button>
+      <button class="drawer-item" data-drawer-view="authorize">Izin Ambil Paket</button>
+      <button class="drawer-item" data-drawer-view="activity">Riwayat Kejadian</button>
+      <button class="drawer-item" data-drawer-view="notifications">Notifikasi</button>
+      <button class="drawer-item" data-drawer-view="settings">Alat &amp; Koneksi</button>
+      <button class="drawer-item" id="drawer-edit-profile-btn">Edit Profil Saya</button>
+      <button class="drawer-item drawer-primary" id="drawer-pin-btn" style="margin-top:auto;">Masukkan PIN Izin</button>
+      <button class="drawer-item drawer-danger" id="drawer-logout-btn">Keluar Akun</button>
+    </div>
+  </div>
+
+  <!-- Modal Edit Profil -->
+  <div class="modal-backdrop" id="profile-modal" role="dialog" aria-modal="true" aria-label="Edit Profil">
+    <div class="modal profile-modal-box">
+      <div class="sec-head" style="margin-bottom:12px;">
+        <h3 style="margin:0;">Edit Profil Akun</h3>
+        <button type="button" class="btn btn-secondary" id="prof-close-btn" style="padding:6px 12px; font-size:12.5px;">Tutup</button>
+      </div>
+      <form id="profile-form" class="track-form">
+        <div class="prof-avatar-row">
+          <div class="prof-avatar-preview" id="prof-avatar-preview">KE</div>
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            <label for="prof-avatar-file" class="btn btn-secondary" style="padding:8px 12px; font-size:12.5px; cursor:pointer;">Ganti Foto Profil</label>
+            <input type="file" id="prof-avatar-file" accept="image/*" style="display:none;" />
+            <button type="button" class="track-del-btn" id="prof-avatar-clear" style="text-align:left; padding:0;">Hapus foto (pakai inisial)</button>
+          </div>
+        </div>
+        <div class="tf-field">
+          <label for="prof-name">Nama Lengkap</label>
+          <input id="prof-name" class="tf-input" type="text" required />
+        </div>
+        <div class="tf-field">
+          <label for="prof-role">Keterangan Rumah / Kamar Kos</label>
+          <input id="prof-role" class="tf-input" type="text" placeholder="Contoh: Pemilik · Kamar Kos 01" />
+        </div>
+        <div class="tf-grid">
+          <div class="tf-field">
+            <label for="prof-pin">PIN Izin Ambil (4 Angka)</label>
+            <input id="prof-pin" class="tf-input mono" type="text" maxlength="4" pattern="[0-9]{4}" required />
+          </div>
+          <div class="tf-field">
+            <label for="prof-pass">Kata Sandi Baru (Opsional)</label>
+            <input id="prof-pass" class="tf-input" type="password" placeholder="Kosongkan jika tetap" />
+          </div>
+        </div>
+        <div class="modal-actions" style="margin-top:8px;">
+          <button type="button" class="btn btn-secondary" id="prof-cancel-btn">Batal</button>
+          <button type="submit" class="btn btn-primary" id="prof-save-btn">Simpan Profil</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal PIN 4 Angka -->
+  <div class="modal-backdrop" id="confirm-modal" role="dialog" aria-modal="true">
+    <div class="modal">
+      <h3>Masukkan PIN Pemilik</h3>
+      <p id="modal-desc">Masukkan 4 angka PIN (demo: 1234) agar alarm mati sementara selama 60 detik saat Anda mengambil paket.</p>
+      <div class="pin-row">
+        <input class="pin-box" id="pin-1" maxlength="1" value="1" readonly aria-label="PIN digit 1" />
+        <input class="pin-box" id="pin-2" maxlength="1" value="2" readonly aria-label="PIN digit 2" />
+        <input class="pin-box" id="pin-3" maxlength="1" value="3" readonly aria-label="PIN digit 3" />
+        <input class="pin-box" id="pin-4" maxlength="1" value="4" readonly aria-label="PIN digit 4" />
+      </div>
+      <div class="keypad" id="pin-keypad">
+        <button type="button" class="key-btn" data-key="1">1</button>
+        <button type="button" class="key-btn" data-key="2">2</button>
+        <button type="button" class="key-btn" data-key="3">3</button>
+        <button type="button" class="key-btn" data-key="4">4</button>
+        <button type="button" class="key-btn" data-key="5">5</button>
+        <button type="button" class="key-btn" data-key="6">6</button>
+        <button type="button" class="key-btn" data-key="7">7</button>
+        <button type="button" class="key-btn" data-key="8">8</button>
+        <button type="button" class="key-btn" data-key="9">9</button>
+        <button type="button" class="key-btn" data-key="C">Hapus</button>
+        <button type="button" class="key-btn" data-key="0">0</button>
+        <button type="button" class="key-btn" data-key="DEL">&lt;</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="modal-cancel">Batal</button>
+        <button class="btn btn-active-on" id="modal-confirm">Beri Izin Sekarang</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast toast-info" id="toast" role="status" aria-live="polite">
+    <div class="alert-left">
+      <span id="toast-icon"></span>
+      <span id="toast-msg"></span>
+    </div>
+    <button class="alert-close" id="toast-close" aria-label="Tutup">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="three.min.js?v=20261210e"></script>
+  <script src="twin3d.js?v=20261210e"></script>
+  <script src="app.js?v=20261210e"></script>
+  <script src="bridge.js?v=20261210e"></script>
+  <script src="tracker.js?v=20261210e"></script>
+</body>
+</html>

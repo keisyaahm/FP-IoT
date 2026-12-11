@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 180" fill="none">
+  <rect width="380" height="180" fill="#1668FF"/>
+  <!-- Clean geometric shapes -->
+  <circle cx="330" cy="30" r="64" fill="#2A7BFF"/>
+  <circle cx="44" cy="160" r="52" fill="#0F52D6"/>
+  <!-- Cute Walking / Peeking Geometric White Box Mascot (ParcelGo energy) -->
+  <g transform="translate(128, 22)">
+    <!-- Back open flaps -->
+    <polygon points="26,38 56,14 74,26 44,50" fill="#60A5FA"/>
+    <polygon points="112,38 82,14 64,26 94,50" fill="#93C5FD"/>
+    <!-- Cavity -->
+    <polygon points="69,24 108,46 69,68 30,46" fill="#0B3D9E"/>
+    <!-- Peeking white cat/mascot silhouette -->
+    <path d="M51,54 L57,33 L65,43 Q69,40 73,43 L81,33 L87,54 L69,64 Z" fill="#FFFFFF"/>
+    <circle cx="63" cy="52" r="2.8" fill="#1668FF"/>
+    <circle cx="75" cy="52" r="2.8" fill="#1668FF"/>
+    <!-- Front left & right faces -->
+    <polygon points="30,46 69,68 69,124 30,102" fill="#FFFFFF"/>
+    <polygon points="108,46 69,68 69,124 108,102" fill="#DCEBFF"/>
+    <!-- Front open flaps -->
+    <polygon points="30,46 69,68 52,82 13,60" fill="#FFFFFF"/>
+    <polygon points="108,46 69,68 86,82 125,60" fill="#EBF3FF"/>
+    <!-- Warm Kraft Tape Accent -->
+    <polygon points="84,72 95,66 95,88 84,94" fill="#F59E42"/>
+  </g>
+</svg>
