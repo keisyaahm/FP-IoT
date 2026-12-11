@@ -1,0 +1,1081 @@
+// Vercel Serverless Function: Direct ESP32 -> Vercel + Neon Postgres Endpoint (/api/esp)
+// Handles raw OV7670 RGB565 BMP repair (2-state Viterbi + 3x3 median + rotate + 2x upscale + PNG),
+// Arilo VLM verification, Neon telemetry/photo/log storage, and browser command queue polling.
+
+import { neon } from "@neondatabase/serverless";
+import zlib from "node:zlib";
+
+const DEVICE_USERNAME = "__device__";
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const typeBuf = Buffer.from(type, "ascii");
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const crcInput = Buffer.concat([typeBuf, data]);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(crcInput), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function nowWibTime() {
+  const d = new Date(Date.now() + 7 * 3600 * 1000);
+  return d.toISOString().slice(11, 19);
+}
+
+function getConnUrl() {
+  return (process.env.DATABASE_URL || process.env.NEON_DATABASE_URL || process.env.POSTGRES_URL || "").trim();
+}
+
+export function setCorsHeaders(res) {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+}
+
+export async function readRawBody(req) {
+  if (Buffer.isBuffer(req?.body)) return req.body;
+  if (req?.body instanceof Uint8Array) return Buffer.from(req.body);
+  if (typeof req?.body === "string") return Buffer.from(req.body, "binary");
+  const chunks = [];
+  for await (const chunk of req) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
+
+async function readJsonBody(req) {
+  if (typeof req?.body === "string") {
+    const trimmed = req.body.trim();
+    return trimmed ? JSON.parse(trimmed) : {};
+  }
+  if (
+    req?.body &&
+    typeof req.body === "object" &&
+    !Buffer.isBuffer(req.body) &&
+    !(req.body instanceof Uint8Array)
+  ) {
+    return req.body;
+  }
+  const raw = await readRawBody(req);
+  const text = raw.toString("utf8").trim();
+  return text ? JSON.parse(text) : {};
+}
+
+// ================= OV7670 IMAGE PIPELINE (VITERBI + MEDIAN + ROTATE + UPSCALE + PNG) =================
+
+function beStreamToRgb(stream, w, h) {
+  const total = w * h;
+  const out = new Uint8Array(total * 3);
+  for (let i = 0; i < total; i++) {
+    const p = (stream[i * 2] << 8) | stream[i * 2 + 1];
+    out[i * 3] = (((p >> 11) & 0x1f) * 255) / 31 | 0;
+    out[i * 3 + 1] = (((p >> 5) & 0x3f) * 255) / 63 | 0;
+    out[i * 3 + 2] = ((p & 0x1f) * 255) / 31 | 0;
+  }
+  return out;
+}
+
+export function decodeBmpWithPhaseFix(buf) {
+  if (!buf || buf.length < 66 || buf[0] !== 0x42 || buf[1] !== 0x4d) {
+    throw new Error("Header BMP tidak valid.");
+  }
+
+  const offset = buf.readUInt32LE(10);
+  const dibSize = buf.readUInt32LE(14);
+  const w = buf.readInt32LE(18);
+  const hSigned = buf.readInt32LE(22);
+  const bits = buf.readUInt16LE(28);
+  const compression = buf.readUInt32LE(30);
+  const rMask = buf.readUInt32LE(54);
+  const gMask = buf.readUInt32LE(58);
+  const bMask = buf.readUInt32LE(62);
+  const h = Math.abs(hSigned);
+  const expectedBytes = w * h * 2;
+
+  if (
+    dibSize < 40 ||
+    bits !== 16 ||
+    compression !== 3 ||
+    rMask !== 0xf800 ||
+    gMask !== 0x07e0 ||
+    bMask !== 0x001f ||
+    w <= 0 ||
+    h <= 0 ||
+    buf.length < offset + expectedBytes
+  ) {
+    throw new Error("Format BMP bukan RGB565 BI_BITFIELDS yang diharapkan.");
+  }
+
+  const pixels = w * h;
+  const chrono0 = new Uint8Array(expectedBytes);
+  for (let p = 0; p < pixels; p++) {
+    // Undo I2SCamera per-pair byte swap to recover chronological OV7670 byte order
+    chrono0[p * 2] = buf[offset + p * 2 + 1];
+    chrono0[p * 2 + 1] = buf[offset + p * 2];
+  }
+
+  const chrono1 = new Uint8Array(expectedBytes);
+  chrono1.set(chrono0.subarray(1), 0);
+  chrono1[expectedBytes - 1] = chrono0[expectedBytes - 1];
+
+  const rgb0 = beStreamToRgb(chrono0, w, h);
+  const rgb1 = beStreamToRgb(chrono1, w, h);
+
+  const blk = w % 4 === 0 ? 4 : 1;
+  const nBlocks = (pixels / blk) | 0;
+  const c0Blk = new Float64Array(nBlocks);
+  const c1Blk = new Float64Array(nBlocks);
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      const bIdx = (idx / blk) | 0;
+      if (x > 0) {
+        const pCur = idx * 3;
+        const pPrev = (idx - 1) * 3;
+        c0Blk[bIdx] +=
+          (Math.abs(rgb0[pCur] - rgb0[pPrev]) +
+            Math.abs(rgb0[pCur + 1] - rgb0[pPrev + 1]) +
+            Math.abs(rgb0[pCur + 2] - rgb0[pPrev + 2])) /
+          3.0;
+        c1Blk[bIdx] +=
+          (Math.abs(rgb1[pCur] - rgb1[pPrev]) +
+            Math.abs(rgb1[pCur + 1] - rgb1[pPrev + 1]) +
+            Math.abs(rgb1[pCur + 2] - rgb1[pPrev + 2])) /
+          3.0;
+      }
+    }
+  }
+
+  const switchCost = 180.0;
+  let dp0 = 0.0;
+  let dp1 = switchCost;
+  const back0 = new Uint8Array(nBlocks);
+  const back1 = new Uint8Array(nBlocks);
+
+  for (let i = 0; i < nBlocks; i++) {
+    const s00 = dp0;
+    const s10 = dp1 + switchCost;
+    let ndp0;
+    if (s00 <= s10) {
+      ndp0 = s00 + c0Blk[i];
+      back0[i] = 0;
+    } else {
+      ndp0 = s10 + c0Blk[i];
+      back0[i] = 1;
+    }
+
+    const s11 = dp1;
+    const s01 = dp0 + switchCost;
+    let ndp1;
+    if (s11 <= s01) {
+      ndp1 = s11 + c1Blk[i];
+      back1[i] = 1;
+    } else {
+      ndp1 = s01 + c1Blk[i];
+      back1[i] = 0;
+    }
+
+    dp0 = ndp0;
+    dp1 = ndp1;
+  }
+
+  const phase = new Uint8Array(nBlocks);
+  let st = dp0 <= dp1 ? 0 : 1;
+  for (let i = nBlocks - 1; i >= 0; i--) {
+    phase[i] = st;
+    st = st === 0 ? back0[i] : back1[i];
+  }
+
+  const fixed = new Uint8Array(pixels * 3);
+  let phase1Blocks = 0;
+  for (let b = 0; b < nBlocks; b++) {
+    const ph = phase[b];
+    if (ph === 1) phase1Blocks++;
+    const src = ph === 1 ? rgb1 : rgb0;
+    const startByte = b * blk * 3;
+    fixed.set(src.subarray(startByte, startByte + blk * 3), startByte);
+  }
+
+  if (hSigned > 0) {
+    const rowBytes = w * 3;
+    const tmpRow = new Uint8Array(rowBytes);
+    for (let y = 0; y < (h >> 1); y++) {
+      const top = y * rowBytes;
+      const bot = (h - 1 - y) * rowBytes;
+      tmpRow.set(fixed.subarray(top, top + rowBytes));
+      fixed.set(fixed.subarray(bot, bot + rowBytes), top);
+      fixed.set(tmpRow, bot);
+    }
+  }
+
+  const repairedPct = Math.round((phase1Blocks / Math.max(1, nBlocks)) * 1000) / 10;
+  return { rgb: fixed, width: w, height: h, repairedPct };
+}
+
+export function median3x3Rgb(rgb, w, h) {
+  const out = new Uint8Array(w * h * 3);
+  const win = new Uint8Array(9);
+
+  for (let y = 0; y < h; y++) {
+    const y0 = y > 0 ? y - 1 : 0;
+    const y2 = y + 1 < h ? y + 1 : h - 1;
+    for (let x = 0; x < w; x++) {
+      const x0 = x > 0 ? x - 1 : 0;
+      const x2 = x + 1 < w ? x + 1 : w - 1;
+      const dst = (y * w + x) * 3;
+
+      for (let c = 0; c < 3; c++) {
+        win[0] = rgb[(y0 * w + x0) * 3 + c];
+        win[1] = rgb[(y0 * w + x) * 3 + c];
+        win[2] = rgb[(y0 * w + x2) * 3 + c];
+        win[3] = rgb[(y * w + x0) * 3 + c];
+        win[4] = rgb[dst + c];
+        win[5] = rgb[(y * w + x2) * 3 + c];
+        win[6] = rgb[(y2 * w + x0) * 3 + c];
+        win[7] = rgb[(y2 * w + x) * 3 + c];
+        win[8] = rgb[(y2 * w + x2) * 3 + c];
+
+        for (let i = 1; i < 9; i++) {
+          const k = win[i];
+          let j = i - 1;
+          while (j >= 0 && win[j] > k) {
+            win[j + 1] = win[j];
+            j--;
+          }
+          win[j + 1] = k;
+        }
+        out[dst + c] = win[4];
+      }
+    }
+  }
+  return out;
+}
+
+export function rotateRgb(rgb, w, h, deg) {
+  const rot = (((Number(deg) || 0) % 360) + 360) % 360;
+  if (rot === 0) return { rgb, width: w, height: h };
+
+  const out = new Uint8Array(w * h * 3);
+  if (rot === 180) {
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const s = (y * w + x) * 3;
+        const d = ((h - 1 - y) * w + (w - 1 - x)) * 3;
+        out[d] = rgb[s];
+        out[d + 1] = rgb[s + 1];
+        out[d + 2] = rgb[s + 2];
+      }
+    }
+    return { rgb: out, width: w, height: h };
+  }
+
+  const newW = h;
+  const newH = w;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const s = (y * w + x) * 3;
+      const dx = rot === 90 ? h - 1 - y : y;
+      const dy = rot === 90 ? x : w - 1 - x;
+      const d = (dy * newW + dx) * 3;
+      out[d] = rgb[s];
+      out[d + 1] = rgb[s + 1];
+      out[d + 2] = rgb[s + 2];
+    }
+  }
+  return { rgb: out, width: newW, height: newH };
+}
+
+export function upscale2xRgb(rgb, w, h) {
+  const outW = w * 2;
+  const outH = h * 2;
+  const out = new Uint8Array(outW * outH * 3);
+
+  for (let y = 0; y < outH; y++) {
+    const fy = Math.max(0, Math.min(h - 1, (y + 0.5) * 0.5 - 0.5));
+    const y0 = fy | 0;
+    const y1 = y0 + 1 < h ? y0 + 1 : y0;
+    const wy = fy - y0;
+
+    for (let x = 0; x < outW; x++) {
+      const fx = Math.max(0, Math.min(w - 1, (x + 0.5) * 0.5 - 0.5));
+      const x0 = fx | 0;
+      const x1 = x0 + 1 < w ? x0 + 1 : x0;
+      const wx = fx - x0;
+
+      const w00 = (1 - wx) * (1 - wy);
+      const w10 = wx * (1 - wy);
+      const w01 = (1 - wx) * wy;
+      const w11 = wx * wy;
+
+      const p00 = (y0 * w + x0) * 3;
+      const p10 = (y0 * w + x1) * 3;
+      const p01 = (y1 * w + x0) * 3;
+      const p11 = (y1 * w + x1) * 3;
+      const d = (y * outW + x) * 3;
+
+      out[d] = Math.round(rgb[p00] * w00 + rgb[p10] * w10 + rgb[p01] * w01 + rgb[p11] * w11);
+      out[d + 1] = Math.round(rgb[p00 + 1] * w00 + rgb[p10 + 1] * w10 + rgb[p01 + 1] * w01 + rgb[p11 + 1] * w11);
+      out[d + 2] = Math.round(rgb[p00 + 2] * w00 + rgb[p10 + 2] * w10 + rgb[p01 + 2] * w01 + rgb[p11 + 2] * w11);
+    }
+  }
+  return { rgb: out, width: outW, height: outH };
+}
+
+export function encodePngRgb(rgb, w, h) {
+  const rowBytes = w * 3;
+  const raw = Buffer.alloc((rowBytes + 1) * h);
+  for (let y = 0; y < h; y++) {
+    const srcOff = y * rowBytes;
+    const dstOff = y * (rowBytes + 1);
+    raw[dstOff] = 0; // Filter type 0 (None)
+    raw.set(rgb.subarray(srcOff, srcOff + rowBytes), dstOff + 1);
+  }
+
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // Bit depth
+  ihdr[9] = 2; // Color type: RGB
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const compressed = zlib.deflateSync(raw, { level: 6 });
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  return Buffer.concat([
+    sig,
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", compressed),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+// ================= NEON SCHEMA & CLOUD VLM HELPERS =================
+
+let espSchemaReady = false;
+
+export async function ensureEspSchema(sql) {
+  if (espSchemaReady) return;
+  await sql`
+    CREATE TABLE IF NOT EXISTS pp_esp_state (
+      device_id TEXT PRIMARY KEY,
+      esp_state TEXT NOT NULL DEFAULT 'STANDBY',
+      dist DOUBLE PRECISION NOT NULL DEFAULT 0,
+      baseline DOUBLE PRECISION NOT NULL DEFAULT 0,
+      delta DOUBLE PRECISION NOT NULL DEFAULT 0,
+      trig INTEGER NOT NULL DEFAULT 5,
+      echo INTEGER NOT NULL DEFAULT 17,
+      sensor_ok BOOLEAN,
+      cam_ok BOOLEAN,
+      heap_kb INTEGER,
+      rssi INTEGER,
+      ip_addr TEXT NOT NULL DEFAULT '',
+      rotate INTEGER NOT NULL DEFAULT 0,
+      repaired_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
+      last_photo_id BIGINT NOT NULL DEFAULT 0,
+      last_photo_trigger TEXT NOT NULL DEFAULT 'Menunggu snapshot OV7670',
+      last_photo_time TEXT NOT NULL DEFAULT '',
+      ai_ok BOOLEAN NOT NULL DEFAULT TRUE,
+      ai_is_package BOOLEAN,
+      ai_confidence DOUBLE PRECISION NOT NULL DEFAULT 0,
+      ai_label TEXT NOT NULL DEFAULT 'Menunggu foto',
+      ai_reason TEXT NOT NULL DEFAULT 'Cloud Vision AI + Viterbi Repair siap.',
+      ai_model TEXT NOT NULL DEFAULT 'deepseek-v4.1-flash',
+      ai_latency_ms INTEGER NOT NULL DEFAULT 0,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS pp_esp_commands (
+      id BIGSERIAL PRIMARY KEY,
+      device_id TEXT NOT NULL,
+      cmd TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      consumed BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_pp_esp_cmd_pending
+    ON pp_esp_commands (device_id, consumed, created_at)
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS pp_activity_logs (
+      id BIGSERIAL PRIMARY KEY,
+      username TEXT NOT NULL,
+      time_label TEXT NOT NULL,
+      title TEXT NOT NULL,
+      detail TEXT NOT NULL,
+      distance TEXT NOT NULL DEFAULT '-- cm',
+      status TEXT NOT NULL DEFAULT 'Info',
+      kind TEXT NOT NULL DEFAULT 'detect',
+      pill TEXT NOT NULL DEFAULT 'pill-info',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS pp_ai_feedback (
+      id BIGSERIAL PRIMARY KEY,
+      username TEXT NOT NULL,
+      label TEXT NOT NULL,
+      is_package BOOLEAN NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS pp_photos (
+      id BIGSERIAL PRIMARY KEY,
+      username TEXT NOT NULL,
+      trigger_label TEXT NOT NULL DEFAULT '',
+      ai_label TEXT NOT NULL DEFAULT '',
+      is_package BOOLEAN,
+      confidence DOUBLE PRECISION NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL DEFAULT '',
+      image TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+  espSchemaReady = true;
+}
+
+function fmtDist(dist, baseline, sensorOk) {
+  const d = Number(dist || 0);
+  const b = Number(baseline || 0);
+  if (d <= 0) {
+    if (sensorOk === false) return "Cek HC-SR04";
+    return b <= 0 ? "Area Terbuka" : "> 400 cm";
+  }
+  return `${d.toFixed(1)} cm`;
+}
+
+function extractAiJson(text) {
+  const cleaned = String(text || "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .trim();
+  const fence = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const src = fence ? fence[1].trim() : cleaned;
+  const obj = src.match(/\{[\s\S]*\}/);
+  if (!obj) throw new Error(`No JSON object in VLM output: ${src.slice(0, 120)}`);
+  const parsed = JSON.parse(obj[0]);
+  const rawPkg = parsed.is_package !== undefined ? parsed.is_package : parsed.package_detected;
+  const isPkg =
+    typeof rawPkg === "string"
+      ? ["true", "1", "yes"].includes(rawPkg.trim().toLowerCase())
+      : Boolean(rawPkg);
+  const confNum = Number(parsed.confidence ?? 0.85);
+  const conf = Number.isFinite(confNum) ? Math.max(0, Math.min(1, confNum)) : 0.85;
+  const label = String(parsed.label || parsed.object_type || "Objek").trim();
+  const reason = String(parsed.reason || "Analisis selesai.").trim();
+  return { is_package: isPkg, confidence: conf, label, reason };
+}
+
+async function runCloudVlm(dataUrl, memoryItems) {
+  const apiKey = (process.env.ARILO_API_KEY || "").trim();
+  const baseUrl = (process.env.ARILO_BASE_URL || "https://api.arilo.id/v1").trim().replace(/\/+$/, "");
+  const primary = (process.env.ARILO_MODEL || "deepseek-v4.1-flash").trim();
+
+  if (!apiKey) {
+    return {
+      ok: false,
+      is_package: true,
+      confidence: 0.5,
+      label: "Fail-safe (Tanpa API Key)",
+      reason: "ARILO_API_KEY belum dipasang di Vercel Environment Variables (fail-safe: verifikasi paket).",
+      model: "fail-safe",
+      latency_ms: 0,
+    };
+  }
+
+  let lessonsBlock = "";
+  if (Array.isArray(memoryItems) && memoryItems.length > 0) {
+    const lines = memoryItems.slice(0, 10).map(
+      (it) => `- '${it.label || "Objek"}' -> ${it.is_package ? "PAKET SAH" : "BUKAN PAKET"} (${it.note || ""})`
+    );
+    lessonsBlock = `\n\nRiwayat koreksi pemilik:\n${lines.join("\n")}`;
+  }
+
+  const prompt =
+    "Kamu adalah sistem AI keamanan kotak paket IoT (PaketProof) yang menganalisis foto kamera OV7670 " +
+    "(160x120 yang sudah diperbaiki Viterbi dan diperbesar 2x, wajar bila agak buram/overexposed). " +
+    "Nilai dari bentuk umum, siluet kotak/kantong, warna kemasan, lakban, atau label resi. " +
+    "Tentukan apakah ada PAKET pengiriman (kardus cokelat/putih, polymailer/plastik kurir, bubble wrap, amplop paket, kotak berlabel, ATAU " +
+    "pesanan makanan/minuman ojol seperti paper bag resto, kantong kresek berisi kotak makan/mika, kotak nasi/pizza, atau kantong minuman GoFood/GrabFood/ShopeeFood) " +
+    "atau BUKAN PAKET (area kosong, hanya tangan tanpa paket, batu/kerikil, botol minum pribadi, sandal/sepatu, kertas acak, kain, atau objek asing)." +
+    lessonsBlock +
+    '\n\nBalas HANYA JSON valid tanpa markdown dengan format persis: ' +
+    '{"is_package": true/false, "confidence": 0.0-1.0, "label": "nama singkat objek", "reason": "alasan singkat bahasa Indonesia"}';
+
+  const models = Array.from(new Set([primary, "deepseek-v4.1-flash"]));
+  const t0 = Date.now();
+  let lastErr = "";
+
+  for (const model of models) {
+    try {
+      const resp = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          max_tokens: 1024,
+          messages: [
+            {
+              role: "user",
+              content: [
+                { type: "text", text: prompt },
+                { type: "image_url", image_url: { url: dataUrl } },
+              ],
+            },
+          ],
+        }),
+      });
+      const latencyMs = Date.now() - t0;
+      if (!resp.ok) {
+        lastErr = `${model}: HTTP ${resp.status}`;
+        continue;
+      }
+      const body = await resp.json();
+      const choice = body?.choices?.[0];
+      let content = choice?.message?.content;
+      if (Array.isArray(content)) {
+        content = content.map((p) => (p && typeof p === "object" ? p.text || "" : "")).join("");
+      }
+      if (!String(content || "").trim() && choice?.finish_reason === "length") {
+        lastErr = `${model}: finish_reason=length`;
+        continue;
+      }
+      const parsed = extractAiJson(String(content || ""));
+      return {
+        ok: true,
+        is_package: parsed.is_package,
+        confidence: parsed.confidence,
+        label: parsed.label,
+        reason: parsed.reason,
+        model,
+        latency_ms: latencyMs,
+      };
+    } catch (err) {
+      lastErr = `${model}: ${err?.message || err}`;
+    }
+  }
+
+  return {
+    ok: false,
+    is_package: true,
+    confidence: 0.5,
+    label: "Fail-safe",
+    reason: `Cloud AI gagal dihubungi (${lastErr.slice(0, 90)}). Mode fail-safe aktif.`,
+    model: models[0] || "deepseek-v4.1-flash",
+    latency_ms: Date.now() - t0,
+  };
+}
+
+// ================= CORE REQUEST HANDLER =================
+
+export async function handleEspRequest(req, res, sql) {
+  setCorsHeaders(res);
+  if (req.method === "OPTIONS") {
+    return res.status(204).end();
+  }
+
+  const action = String(req.query?.action || "status").trim().toLowerCase();
+  const deviceId =
+    String(req.query?.device_id || "paketproof-01")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, "") || "paketproof-01";
+
+  await ensureEspSchema(sql);
+
+  // Ensure a baseline device row exists so config updates before first telemetry work cleanly
+  if (req.method === "GET" && action === "status") {
+    const sincePhotoId = Number(req.query?.since_photo_id || 0);
+    const [dev] = await sql`SELECT * FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1`;
+    const logs = await sql`
+      SELECT time_label AS time, title, detail, distance, status, kind, pill
+      FROM pp_activity_logs
+      WHERE username = ${DEVICE_USERNAME}
+      ORDER BY id DESC
+      LIMIT 30
+    `;
+    const [fbCnt] = await sql`SELECT COUNT(*)::int AS total FROM pp_ai_feedback`;
+
+    if (!dev) {
+      return res.status(200).json({
+        ok: true,
+        data: {
+          connected: false,
+          mode: "cloud-direct",
+          port: "Wi-Fi Direct (Menunggu ESP32)",
+          baud: 0,
+          esp_state: "STANDBY",
+          dist: 0,
+          baseline: 0,
+          delta: 0,
+          trig: 5,
+          echo: 17,
+          sensor_ok: null,
+          cam_ok: null,
+          heap_kb: null,
+          rssi: null,
+          ip_addr: "",
+          rotate: 0,
+          repaired_pct: 0,
+          last_photo_id: 0,
+          last_photo_data: "",
+          last_photo_time: "",
+          last_photo_trigger: "Menunggu snapshot OV7670",
+          ai: {
+            ok: true,
+            is_package: null,
+            confidence: 0,
+            label: "Menunggu foto",
+            reason: "Mode langsung ESP32 -> Vercel + Neon siap.",
+            model: process.env.ARILO_MODEL || "deepseek-v4.1-flash",
+            provider: process.env.ARILO_BASE_URL || "https://api.arilo.id/v1",
+            latency_ms: 0,
+          },
+          training_samples: fbCnt?.total || 0,
+          logs,
+        },
+      });
+    }
+
+    const updatedMs = dev.updated_at ? new Date(dev.updated_at).getTime() : 0;
+    const connected = updatedMs > 0 && Date.now() - updatedMs <= 15000;
+    const lastPhotoId = Number(dev.last_photo_id || 0);
+
+    let lastPhotoData = "";
+    if (lastPhotoId > 0 && lastPhotoId !== sincePhotoId) {
+      const [photoRow] = await sql`
+        SELECT image FROM pp_photos WHERE id = ${lastPhotoId} LIMIT 1
+      `;
+      if (photoRow?.image) lastPhotoData = photoRow.image;
+    }
+
+    return res.status(200).json({
+      ok: true,
+      data: {
+        connected,
+        mode: "cloud-direct",
+        port: dev.ip_addr ? `Wi-Fi ${dev.ip_addr}` : "Wi-Fi Direct",
+        baud: 0,
+        esp_state: dev.esp_state || "STANDBY",
+        dist: Number(dev.dist || 0),
+        baseline: Number(dev.baseline || 0),
+        delta: Number(dev.delta || 0),
+        trig: Number(dev.trig || 5),
+        echo: Number(dev.echo || 17),
+        sensor_ok: dev.sensor_ok,
+        cam_ok: dev.cam_ok,
+        heap_kb: dev.heap_kb,
+        rssi: dev.rssi,
+        ip_addr: dev.ip_addr || "",
+        rotate: Number(dev.rotate || 0),
+        repaired_pct: Number(dev.repaired_pct || 0),
+        last_telemetry_at: dev.updated_at ? new Date(dev.updated_at).toISOString() : "",
+        last_photo_id: lastPhotoId,
+        last_photo_data: lastPhotoData,
+        last_photo_time: dev.last_photo_time || "",
+        last_photo_trigger: dev.last_photo_trigger || "Menunggu snapshot OV7670",
+        ai: {
+          ok: dev.ai_ok !== false,
+          is_package: dev.ai_is_package,
+          confidence: Number(dev.ai_confidence || 0),
+          label: dev.ai_label || "Menunggu foto",
+          reason: dev.ai_reason || "",
+          model: dev.ai_model || "deepseek-v4.1-flash",
+          provider: process.env.ARILO_BASE_URL || "https://api.arilo.id/v1",
+          latency_ms: Number(dev.ai_latency_ms || 0),
+        },
+        training_samples: fbCnt?.total || 0,
+        logs,
+      },
+    });
+  }
+
+  if (req.method !== "POST") {
+    return res.status(405).json({ ok: false, error: "Gunakan POST untuk endpoint ini." });
+  }
+
+  if (action === "telemetry") {
+    const body = await readJsonBody(req);
+    const [prev] = await sql`
+      SELECT esp_state, rotate FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1
+    `;
+    const newState = String(body.state || prev?.esp_state || "STANDBY").slice(0, 32);
+    const dist = Number(body.dist ?? 0);
+    const baseline = Number(body.baseline ?? 0);
+    const delta = Number(body.delta ?? 0);
+    const trig = Number(body.trig ?? 5);
+    const echo = Number(body.echo ?? 17);
+    const sensorOk = body.sensor_ok === undefined ? null : Boolean(body.sensor_ok);
+    const camOk = body.cam_ok === undefined ? null : Boolean(body.cam_ok);
+    const heapKb = body.heap_kb === undefined || body.heap_kb === null ? null : Number(body.heap_kb);
+    const rssi = body.rssi === undefined || body.rssi === null ? null : Number(body.rssi);
+    const ipAddr = String(body.ip || body.ip_addr || "").slice(0, 64);
+
+    await sql`
+      INSERT INTO pp_esp_state (
+        device_id, esp_state, dist, baseline, delta, trig, echo,
+        sensor_ok, cam_ok, heap_kb, rssi, ip_addr, updated_at
+      ) VALUES (
+        ${deviceId}, ${newState}, ${dist}, ${baseline}, ${delta}, ${trig}, ${echo},
+        ${sensorOk}, ${camOk}, ${heapKb}, ${rssi}, ${ipAddr}, NOW()
+      )
+      ON CONFLICT (device_id) DO UPDATE SET
+        esp_state = EXCLUDED.esp_state,
+        dist = EXCLUDED.dist,
+        baseline = EXCLUDED.baseline,
+        delta = EXCLUDED.delta,
+        trig = EXCLUDED.trig,
+        echo = EXCLUDED.echo,
+        sensor_ok = COALESCE(EXCLUDED.sensor_ok, pp_esp_state.sensor_ok),
+        cam_ok = COALESCE(EXCLUDED.cam_ok, pp_esp_state.cam_ok),
+        heap_kb = COALESCE(EXCLUDED.heap_kb, pp_esp_state.heap_kb),
+        rssi = COALESCE(EXCLUDED.rssi, pp_esp_state.rssi),
+        ip_addr = CASE WHEN EXCLUDED.ip_addr <> '' THEN EXCLUDED.ip_addr ELSE pp_esp_state.ip_addr END,
+        updated_at = NOW()
+    `;
+
+    if (!prev || prev.esp_state !== newState) {
+      const pillMap = {
+        STANDBY: ["Siaga", "detect", "pill-safe"],
+        DETECTING: ["Deteksi", "detect", "pill-info"],
+        VERIFYING: ["Cek AI", "detect", "pill-info"],
+        REJECTED_WAIT: ["Bukan Paket", "detect", "pill-warn"],
+        PROTECTED: ["Terlindungi", "detect", "pill-parcel"],
+        AUTHORIZED: ["Izin 60s", "auth", "pill-safe"],
+        ALARM: ["Alarm", "alert", "pill-danger"],
+      };
+      const [stLbl, kind, pill] = pillMap[newState] || [newState, "detect", "pill-info"];
+      const baseTxt = baseline <= 0 ? "mode area terbuka <=35cm" : `baseline ${baseline.toFixed(1)} cm`;
+      await sql`
+        INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
+        VALUES (
+          ${DEVICE_USERNAME},
+          ${nowWibTime()},
+          ${`Status ESP32 -> ${newState}`},
+          ${`Jarak ${fmtDist(dist, baseline, sensorOk)} (${baseTxt}, Wi-Fi Direct).`},
+          ${fmtDist(dist, baseline, sensorOk)},
+          ${stLbl},
+          ${kind},
+          ${pill}
+        )
+      `;
+    }
+
+    const cmdRows = await sql`
+      WITH picked AS (
+        SELECT id FROM pp_esp_commands
+        WHERE device_id = ${deviceId}
+          AND consumed = FALSE
+          AND created_at >= NOW() - INTERVAL '90 seconds'
+        ORDER BY id ASC
+        LIMIT 5
+      )
+      UPDATE pp_esp_commands c
+      SET consumed = TRUE
+      FROM picked
+      WHERE c.id = picked.id
+      RETURNING c.cmd
+    `;
+    const cmds = cmdRows.map((r) => String(r.cmd || "").slice(0, 1)).join("");
+    const rotate = Number(prev?.rotate || 0);
+
+    return res.status(200).json({ ok: true, cmds, rotate });
+  }
+
+  if (action === "photo") {
+    const rawBmp = await readRawBody(req);
+    const triggerCode = String(req.query?.trigger || "M").trim().toUpperCase().slice(0, 1) || "M";
+    const [dev] = await sql`SELECT rotate, dist, baseline, sensor_ok FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1`;
+    const rotateDeg = Number(dev?.rotate || 0);
+
+    let decoded;
+    try {
+      decoded = decodeBmpWithPhaseFix(rawBmp);
+    } catch (err) {
+      return res.status(400).json({ ok: false, error: err?.message || String(err) });
+    }
+
+    const med = median3x3Rgb(decoded.rgb, decoded.width, decoded.height);
+    const rotated = rotateRgb(med, decoded.width, decoded.height, rotateDeg);
+    const upscaled = upscale2xRgb(rotated.rgb, rotated.width, rotated.height);
+    const pngBuf = encodePngRgb(upscaled.rgb, upscaled.width, upscaled.height);
+    const dataUrl = `data:image/png;base64,${pngBuf.toString("base64")}`;
+
+    const triggerNames = {
+      A: "Otomatis saat objek tiba (Wi-Fi Direct)",
+      T: "ALERT! Bukti pengambilan tanpa izin",
+      P: "Bukti pengambilan sah oleh pemilik",
+      M: "Snapshot manual OV7670 (Wi-Fi Direct)",
+    };
+    const trigText = triggerNames[triggerCode] || `Trigger ${triggerCode}`;
+    const timeStr = nowWibTime();
+    const distStr = fmtDist(dev?.dist, dev?.baseline, dev?.sensor_ok);
+
+    if (triggerCode === "T" || triggerCode === "P") {
+      const evTitle = triggerCode === "T" ? "Bukti Foto Pengambilan Tanpa Izin!" : "Bukti Foto Pengambilan Sah";
+      const evStatus = triggerCode === "T" ? "ALARM!" : "Diambil Sah";
+      const evPill = triggerCode === "T" ? "pill-danger" : "pill-safe";
+      const evKind = triggerCode === "T" ? "alert" : "auth";
+
+      const [photoIns] = await sql`
+        INSERT INTO pp_photos (username, trigger_label, ai_label, is_package, confidence, reason, image)
+        VALUES (${DEVICE_USERNAME}, ${trigText}, ${evTitle}, ${null}, ${1.0}, ${evTitle}, ${dataUrl})
+        RETURNING id
+      `;
+      const photoId = Number(photoIns?.id || 0);
+
+      await sql`
+        DELETE FROM pp_photos WHERE username = ${DEVICE_USERNAME}
+        AND id NOT IN (SELECT id FROM pp_photos WHERE username = ${DEVICE_USERNAME} ORDER BY id DESC LIMIT 30)
+      `;
+      await sql`
+        INSERT INTO pp_esp_state (
+          device_id, repaired_pct, last_photo_id, last_photo_trigger, last_photo_time,
+          ai_ok, ai_is_package, ai_label, ai_reason, updated_at
+        ) VALUES (
+          ${deviceId}, ${decoded.repairedPct}, ${photoId}, ${trigText}, ${timeStr},
+          TRUE, ${null}, ${evTitle}, ${evTitle}, NOW()
+        )
+        ON CONFLICT (device_id) DO UPDATE SET
+          repaired_pct = EXCLUDED.repaired_pct,
+          last_photo_id = EXCLUDED.last_photo_id,
+          last_photo_trigger = EXCLUDED.last_photo_trigger,
+          last_photo_time = EXCLUDED.last_photo_time,
+          ai_label = EXCLUDED.ai_label,
+          ai_reason = EXCLUDED.ai_reason,
+          updated_at = NOW()
+      `;
+      await sql`
+        INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
+        VALUES (
+          ${DEVICE_USERNAME},
+          ${timeStr},
+          ${evTitle},
+          ${`Foto bukti OV7670 via Wi-Fi Direct (Viterbi ${decoded.repairedPct}%).`},
+          ${distStr},
+          ${evStatus},
+          ${evKind},
+          ${evPill}
+        )
+      `;
+      return res.status(200).json({
+        ok: true,
+        verdict: "E",
+        evidence_only: true,
+        photo_id: photoId,
+        repaired_pct: decoded.repairedPct,
+      });
+    }
+
+    const memRows = await sql`
+      SELECT label, is_package, note FROM pp_ai_feedback ORDER BY id DESC LIMIT 10
+    `;
+    const ai = await runCloudVlm(dataUrl, memRows);
+
+    const [photoIns] = await sql`
+      INSERT INTO pp_photos (username, trigger_label, ai_label, is_package, confidence, reason, image)
+      VALUES (${DEVICE_USERNAME}, ${trigText}, ${ai.label}, ${ai.is_package}, ${ai.confidence}, ${ai.reason}, ${dataUrl})
+      RETURNING id
+    `;
+    const photoId = Number(photoIns?.id || 0);
+
+    await sql`
+      DELETE FROM pp_photos WHERE username = ${DEVICE_USERNAME}
+      AND id NOT IN (SELECT id FROM pp_photos WHERE username = ${DEVICE_USERNAME} ORDER BY id DESC LIMIT 30)
+    `;
+
+    await sql`
+      INSERT INTO pp_esp_state (
+        device_id, repaired_pct, last_photo_id, last_photo_trigger, last_photo_time,
+        ai_ok, ai_is_package, ai_confidence, ai_label, ai_reason, ai_model, ai_latency_ms, updated_at
+      ) VALUES (
+        ${deviceId}, ${decoded.repairedPct}, ${photoId}, ${trigText}, ${timeStr},
+        ${ai.ok}, ${ai.is_package}, ${ai.confidence}, ${ai.label}, ${ai.reason}, ${ai.model}, ${ai.latency_ms}, NOW()
+      )
+      ON CONFLICT (device_id) DO UPDATE SET
+        repaired_pct = EXCLUDED.repaired_pct,
+        last_photo_id = EXCLUDED.last_photo_id,
+        last_photo_trigger = EXCLUDED.last_photo_trigger,
+        last_photo_time = EXCLUDED.last_photo_time,
+        ai_ok = EXCLUDED.ai_ok,
+        ai_is_package = EXCLUDED.ai_is_package,
+        ai_confidence = EXCLUDED.ai_confidence,
+        ai_label = EXCLUDED.ai_label,
+        ai_reason = EXCLUDED.ai_reason,
+        ai_model = EXCLUDED.ai_model,
+        ai_latency_ms = EXCLUDED.ai_latency_ms,
+        updated_at = NOW()
+    `;
+
+    const verdictChar = ai.is_package ? "V" : "R";
+    const confPct = Math.round(ai.confidence * 100);
+    const verdictTxt = ai.is_package ? "PAKET SAH" : "BUKAN PAKET";
+    const pill = ai.is_package ? "pill-parcel" : "pill-warn";
+    await sql`
+      INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
+      VALUES (
+        ${DEVICE_USERNAME},
+        ${timeStr},
+        ${`Cloud AI (${verdictTxt} ${confPct}%)`},
+        ${`${ai.label}: ${ai.reason} (${ai.model}, ${ai.latency_ms} ms, Viterbi ${decoded.repairedPct}%).`},
+        ${distStr},
+        ${verdictTxt},
+        ${"detect"},
+        ${pill}
+      )
+    `;
+
+    return res.status(200).json({
+      ok: true,
+      verdict: verdictChar,
+      is_package: ai.is_package,
+      confidence: ai.confidence,
+      label: ai.label,
+      photo_id: photoId,
+      repaired_pct: decoded.repairedPct,
+    });
+  }
+
+  if (action === "command") {
+    const body = await readJsonBody(req);
+    const cmd = String(body.cmd || "").trim().toUpperCase().slice(0, 1);
+    const note = String(body.note || "").trim();
+    if (!["V", "R", "I", "C", "B", "K"].includes(cmd)) {
+      return res.status(400).json({ ok: false, message: "Perintah tidak valid (V/R/I/C/B/K)." });
+    }
+    await sql`
+      INSERT INTO pp_esp_commands (device_id, cmd, note, consumed)
+      VALUES (${deviceId}, ${cmd}, ${note.slice(0, 140)}, FALSE)
+    `;
+    if (note) {
+      await sql`
+        INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
+        VALUES (${DEVICE_USERNAME}, ${nowWibTime()}, ${`Perintah '${cmd}' (Antrean Cloud)`}, ${note.slice(0, 260)}, ${"--"}, ${"Menunggu"}, ${"auth"}, ${"pill-info"})
+      `;
+    }
+    return res.status(200).json({ ok: true, message: `Perintah '${cmd}' dikirim ke ESP32 via Cloud.` });
+  }
+
+  if (action === "config") {
+    const body = await readJsonBody(req);
+    const rot = ((Number(body.rotate ?? 0) % 360) + 360) % 360;
+    if (![0, 90, 180, 270].includes(rot)) {
+      return res.status(400).json({ ok: false, error: "rotate harus 0, 90, 180, atau 270." });
+    }
+    await sql`
+      INSERT INTO pp_esp_state (device_id, rotate, updated_at)
+      VALUES (${deviceId}, ${rot}, NOW())
+      ON CONFLICT (device_id) DO UPDATE SET rotate = EXCLUDED.rotate
+    `;
+    return res.status(200).json({ ok: true, rotate: rot });
+  }
+
+  if (action === "feedback") {
+    const body = await readJsonBody(req);
+    const isPkg = Boolean(body.is_package ?? true);
+    const override = Boolean(body.override_esp ?? true);
+    const [dev] = await sql`SELECT ai_label FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1`;
+    const aiLabel = String(body.label || dev?.ai_label || "Objek").trim().slice(0, 80);
+    const note = String(
+      body.note || (isPkg ? "Dikonfirmasi pemilik sebagai paket sah" : "Dikoreksi pemilik sebagai bukan paket")
+    )
+      .trim()
+      .slice(0, 140);
+    const uname = String(body.username || DEVICE_USERNAME)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, "") || DEVICE_USERNAME;
+
+    await sql`
+      INSERT INTO pp_ai_feedback (username, label, is_package, note)
+      VALUES (${uname}, ${aiLabel}, ${isPkg}, ${note})
+    `;
+    const [cnt] = await sql`SELECT COUNT(*)::int AS total FROM pp_ai_feedback`;
+    const total = Number(cnt?.total || 1);
+    const reasonMsg = `Terkalibrasi oleh pemilik (${total} sampel latihan tersimpan).`;
+
+    await sql`
+      INSERT INTO pp_esp_state (device_id, ai_is_package, ai_label, ai_reason, updated_at)
+      VALUES (${deviceId}, ${isPkg}, ${aiLabel}, ${reasonMsg}, NOW())
+      ON CONFLICT (device_id) DO UPDATE SET
+        ai_is_package = EXCLUDED.ai_is_package,
+        ai_label = EXCLUDED.ai_label,
+        ai_reason = EXCLUDED.ai_reason
+    `;
+    await sql`
+      INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
+      VALUES (
+        ${DEVICE_USERNAME},
+        ${nowWibTime()},
+        ${"Kalibrasi AI Disimpan"},
+        ${`Objek '${aiLabel}' ditandai ${isPkg ? "PAKET" : "BUKAN PAKET"} -> total ${total} sampel.`},
+        ${"--"},
+        ${"Dilatih"},
+        ${"auth"},
+        ${"pill-safe"}
+      )
+    `;
+    if (override) {
+      await sql`
+        INSERT INTO pp_esp_commands (device_id, cmd, note, consumed)
+        VALUES (${deviceId}, ${isPkg ? "V" : "R"}, ${"Koreksi manual pemilik via Cloud"}, FALSE)
+      `;
+    }
+    return res.status(200).json({ ok: true, training_samples: total });
+  }
+
+  return res.status(400).json({ ok: false, error: `Aksi /api/esp tidak dikenal: ${action}` });
+}
+
+export default async function handler(req, res) {
+  setCorsHeaders(res);
+  if (req.method === "OPTIONS") {
+    return res.status(204).end();
+  }
+
+  const connUrl = getConnUrl();
+  if (!connUrl) {
+    return res.status(200).json({
+      ok: false,
+      configured: false,
+      error: "DATABASE_URL Neon belum dipasang di Environment Variables Vercel.",
+    });
+  }
+
+  try {
+    const sql = neon(connUrl);
+    return await handleEspRequest(req, res, sql);
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: `Kesalahan /api/esp: ${err?.message || err}` });
+  }
+}

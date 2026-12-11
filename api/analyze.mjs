@@ -79,7 +79,7 @@ export default async function handler(req, res) {
                 { type: "image_url", image_url: { url: imageDataUrl } },
               ],
             }],
-            max_tokens: 350,
+            max_tokens: 1024,
             temperature: 0.1,
           }),
         });

@@ -35,8 +35,11 @@
   let backendAvailable = false;
   let neonAvailable = false;
   let serialConnected = false;
+  let cloudEspOnline = false;
   let pollTimer = null;
+  let cloudPollTimer = null;
   let lastPhotoSeen = '';
+  let lastCloudPhotoId = 0;
 
   const loginOverlay = document.getElementById('login-overlay');
   const loginForm = document.getElementById('login-form');
@@ -339,6 +342,8 @@
     if (backendAvailable) {
       refreshPorts();
       startPolling();
+    } else if (neonAvailable) {
+      startCloudEspPolling();
     }
   }
 
@@ -352,6 +357,8 @@
     sessionStorage.removeItem('pp_token');
     sessionStorage.removeItem('pp_user');
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    if (cloudPollTimer) { clearInterval(cloudPollTimer); cloudPollTimer = null; }
+    cloudEspOnline = false;
     const dr = document.getElementById('profile-drawer');
     if (dr) dr.classList.remove('open');
     if (typeof setAuthMode === 'function') setAuthMode('login');
@@ -377,20 +384,52 @@
   }
 
   function mapEspStateToUI(data) {
-    serialConnected = Boolean(data.connected);
+    const isCloudMode = (data.mode === 'cloud-direct');
+    const isLive = Boolean(data.connected);
+    if (isCloudMode) {
+      cloudEspOnline = isLive;
+      if (cloudEspOnline) window.__ppBridgeManaged = true;
+    } else {
+      serialConnected = isLive;
+    }
+
     const btnConn = document.getElementById('btn-connect-serial');
     const serInfo = document.getElementById('set-serial-info');
+    const setWifi = document.getElementById('set-wifi');
     const pillTxt = document.getElementById('device-pill-text');
     const sbSum = document.getElementById('sb-conn-summary');
-    if (sbSum) {
-      sbSum.textContent = serialConnected
-        ? `ESP32 ${data.port} terhubung · Cloud AI aktif`
-        : 'Server laptop aktif · Colok USB ESP32 untuk live';
-    }
-    if (btnConn) btnConn.textContent = serialConnected ? 'Putus ESP32' : 'Hubungkan ESP32';
-    if (serInfo) serInfo.textContent = serialConnected ? `${data.port} @ ${data.baud} baud (Terhubung)` : 'Belum terhubung (USB Serial 460800)';
-    if (pillTxt && backendAvailable) {
-      pillTxt.textContent = serialConnected ? `ESP32 ${data.port} · Cloud AI` : 'Alat Belum Terhubung';
+
+    if (isCloudMode) {
+      if (setWifi && !backendAvailable) {
+        setWifi.textContent = cloudEspOnline
+          ? 'Cloud Direct (Vercel + Neon Aktif)'
+          : 'Cloud Direct Siap (Menunggu ESP32 Wi-Fi)';
+      }
+      if (sbSum) {
+        sbSum.textContent = cloudEspOnline
+          ? 'ESP32 Wi-Fi Direct terhubung · Cloud AI aktif'
+          : 'Mode Cloud Direct siap · Nyalakan ESP32 Wi-Fi';
+      }
+      if (serInfo && !backendAvailable) {
+        const rssiNote = (typeof data.rssi === 'number') ? ` · ${data.rssi} dBm` : '';
+        serInfo.textContent = cloudEspOnline
+          ? `Wi-Fi Direct (${data.ip_addr || 'ESP32'}${rssiNote})`
+          : 'Menunggu Wi-Fi ESP32 (atau USB Serial)';
+      }
+      if (pillTxt && !backendAvailable) {
+        pillTxt.textContent = cloudEspOnline ? 'ESP32 Wi-Fi Direct · Cloud AI' : 'Menunggu ESP32 Wi-Fi';
+      }
+    } else {
+      if (sbSum) {
+        sbSum.textContent = serialConnected
+          ? `ESP32 ${data.port} terhubung · Cloud AI aktif`
+          : 'Server laptop aktif · Colok USB ESP32 untuk live';
+      }
+      if (btnConn) btnConn.textContent = serialConnected ? 'Putus ESP32' : 'Hubungkan ESP32';
+      if (serInfo) serInfo.textContent = serialConnected ? `${data.port} @ ${data.baud} baud (Terhubung)` : 'Belum terhubung (USB Serial 460800)';
+      if (pillTxt && backendAvailable) {
+        pillTxt.textContent = serialConnected ? `ESP32 ${data.port} · Cloud AI` : 'Alat Belum Terhubung';
+      }
     }
 
     const ai = data.ai || {};
@@ -407,7 +446,11 @@
       const okSuffix = data.sensor_ok === false ? ' (Cek Kabel)' : (data.sensor_ok === true ? ' (Aktif)' : '');
       setPins.textContent = `TRIG GPIO ${data.trig || 5} / ECHO GPIO ${data.echo || 17}${okSuffix}`;
     }
-    if (setMqtt) setMqtt.textContent = `broker.hivemq.com (${data.mqtt_status || 'ready'})`;
+    if (setMqtt) {
+      setMqtt.textContent = isCloudMode
+        ? 'Vercel HTTPS + Neon Postgres (Direct)'
+        : `broker.hivemq.com (${data.mqtt_status || 'ready'})`;
+    }
     if (setCam) {
       const camStatus = data.cam_ok === false ? ' · Cek Kabel OV7670' : (data.repaired_pct ? ` · Repair ${data.repaired_pct}%` : ' · Viterbi Repair');
       const heapNote = data.heap_kb ? ` · RAM Lega ${data.heap_kb} KB` : '';
@@ -428,7 +471,26 @@
     if (setTr) setTr.textContent = `${samples} contoh`;
 
     const es = data.esp_state || 'STANDBY';
-    if (data.last_photo_url && data.last_photo_url !== lastPhotoSeen) {
+    if (isCloudMode) {
+      if (data.last_photo_id && data.last_photo_id !== lastCloudPhotoId && data.last_photo_data) {
+        lastCloudPhotoId = data.last_photo_id;
+        state.realPhotoUrl = data.last_photo_data;
+        state.lastPhotoTime = data.last_photo_time || nowTime();
+        state.lastPhotoTrigger = data.last_photo_trigger || 'Snapshot OV7670 (Wi-Fi)';
+        state.aiLabel = ai.label || 'Objek';
+        state.aiConfidence = ai.confidence || 0.9;
+        if (es !== 'ALARM') {
+          if (ai.is_package === false) {
+            state.foreignObject = true;
+            state.packagePresent = false;
+          } else if (ai.is_package === true) {
+            state.foreignObject = false;
+            state.packagePresent = true;
+          }
+        }
+        if (typeof triggerCameraFlash === 'function') triggerCameraFlash();
+      }
+    } else if (data.last_photo_url && data.last_photo_url !== lastPhotoSeen) {
       lastPhotoSeen = data.last_photo_url;
       state.realPhotoUrl = `${apiUrl(data.last_photo_url)}?t=${Date.now()}`;
       state.lastPhotoTime = data.last_photo_time || nowTime();
@@ -447,7 +509,7 @@
       if (typeof triggerCameraFlash === 'function') triggerCameraFlash();
     }
 
-    if (serialConnected) {
+    if (isLive) {
       state.online = true;
       state.hardwareConnected = true;
       if (typeof data.dist === 'number' && data.dist > 0) {
@@ -508,21 +570,53 @@
     pollTimer = setInterval(pollStatus, 1300);
   }
 
-  async function sendEspCommand(cmd, note) {
-    if (!backendAvailable || !serialConnected) return false;
+  async function pollCloudEspStatus() {
+    if (backendAvailable || !neonAvailable || !authToken) return;
     try {
-      const r = await fetch(apiUrl('/api/command'), {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify({ cmd, note })
-      });
+      const r = await fetch(`/api/esp?action=status&since_photo_id=${lastCloudPhotoId}`, { cache: 'no-store' });
       const j = await r.json();
-      if (typeof showToast === 'function') showToast(j.message || `Perintah ${cmd} dikirim.`, j.ok ? 'success' : 'error');
-      pollStatus();
-      return j.ok;
-    } catch (_) {
-      return false;
+      if (j.ok && j.data) mapEspStateToUI(j.data);
+    } catch (_) {}
+  }
+
+  function startCloudEspPolling() {
+    if (cloudPollTimer) clearInterval(cloudPollTimer);
+    pollCloudEspStatus();
+    cloudPollTimer = setInterval(pollCloudEspStatus, 1500);
+  }
+
+  async function sendEspCommand(cmd, note) {
+    if (backendAvailable && serialConnected) {
+      try {
+        const r = await fetch(apiUrl('/api/command'), {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ cmd, note })
+        });
+        const j = await r.json();
+        if (typeof showToast === 'function') showToast(j.message || `Perintah ${cmd} dikirim.`, j.ok ? 'success' : 'error');
+        pollStatus();
+        return j.ok;
+      } catch (_) {
+        return false;
+      }
     }
+    if (!backendAvailable && neonAvailable) {
+      try {
+        const r = await fetch('/api/esp?action=command', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cmd, note })
+        });
+        const j = await r.json();
+        if (typeof showToast === 'function') showToast(j.message || `Perintah ${cmd} dikirim ke Cloud.`, j.ok ? 'success' : 'error');
+        pollCloudEspStatus();
+        return Boolean(j.ok);
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
   }
 
   function loadLocalMemory() {
@@ -649,21 +743,6 @@
       if (typeof render === 'function') render();
     }
 
-    if (neonAvailable && currentUser && currentUser.username && currentUser.username !== 'keisya') {
-      const nr = await neonCall('add_feedback', {
-        username: currentUser.username,
-        label: labelNow,
-        is_package: isPkg,
-        note: isPkg ? 'Konfirmasi pemilik' : 'Ditolak pemilik'
-      });
-      if (nr.data && nr.data.ok) {
-        const tc = document.getElementById('ai-train-count');
-        const st = document.getElementById('set-train-samples');
-        if (tc) tc.textContent = `Koreksi pemilik tersimpan (Neon): ${nr.data.total} contoh`;
-        if (st) st.textContent = `${nr.data.total} contoh (Neon)`;
-      }
-    }
-
     if (backendAvailable) {
       try {
         const r = await fetch(apiUrl('/api/ai/feedback'), {
@@ -678,6 +757,44 @@
           return;
         }
       } catch (_) {}
+    } else if (neonAvailable) {
+      try {
+        const r = await fetch('/api/esp?action=feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            is_package: isPkg,
+            label: labelNow,
+            username: (currentUser && currentUser.username) ? currentUser.username : '__device__',
+            override_esp: true
+          })
+        });
+        const j = await r.json();
+        if (j.ok) {
+          const tc = document.getElementById('ai-train-count');
+          const st = document.getElementById('set-train-samples');
+          if (tc) tc.textContent = `Koreksi pemilik tersimpan (Neon): ${j.training_samples} contoh`;
+          if (st) st.textContent = `${j.training_samples} contoh (Neon)`;
+          if (typeof showToast === 'function') showToast(`Koreksi AI tersimpan (${j.training_samples} contoh) & dikirim ke ESP32.`, 'success');
+          pollCloudEspStatus();
+          return;
+        }
+      } catch (_) {}
+    }
+
+    if (neonAvailable && currentUser && currentUser.username && currentUser.username !== 'keisya') {
+      const nr = await neonCall('add_feedback', {
+        username: currentUser.username,
+        label: labelNow,
+        is_package: isPkg,
+        note: isPkg ? 'Konfirmasi pemilik' : 'Ditolak pemilik'
+      });
+      if (nr.data && nr.data.ok) {
+        const tc = document.getElementById('ai-train-count');
+        const st = document.getElementById('set-train-samples');
+        if (tc) tc.textContent = `Koreksi pemilik tersimpan (Neon): ${nr.data.total} contoh`;
+        if (st) st.textContent = `${nr.data.total} contoh (Neon)`;
+      }
     }
 
     if (typeof showToast === 'function') {
@@ -921,28 +1038,28 @@
   const origModalConfirm = document.getElementById('modal-confirm');
   if (origModalConfirm) {
     origModalConfirm.addEventListener('click', () => {
-      if (serialConnected) sendEspCommand('I', 'Otorisasi PIN pemilik 60 detik');
+      if (serialConnected || cloudEspOnline) sendEspCommand('I', 'Otorisasi PIN pemilik 60 detik');
     });
   }
 
   const btnSnap = document.getElementById('btn-snap-cam');
   if (btnSnap) {
     btnSnap.addEventListener('click', () => {
-      if (serialConnected) sendEspCommand('C', 'Jepret foto manual OV7670');
+      if (serialConnected || cloudEspOnline) sendEspCommand('C', 'Jepret foto manual OV7670');
     });
   }
 
   ['ctrl-reset-btn', 'reset-alarm-btn'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', () => {
-      if (serialConnected) sendEspCommand('K', 'Kalibrasi ulang baseline & kembali ke STANDBY');
+      if (serialConnected || cloudEspOnline) sendEspCommand('K', 'Kalibrasi ulang baseline & kembali ke STANDBY');
     });
   });
 
   const btnTestBuzzer = document.getElementById('test-buzzer-btn');
   if (btnTestBuzzer) {
     btnTestBuzzer.addEventListener('click', () => {
-      if (serialConnected) sendEspCommand('B', 'Tes bunyi buzzer fisik GPIO 18');
+      if (serialConnected || cloudEspOnline) sendEspCommand('B', 'Tes bunyi buzzer fisik GPIO 18');
     });
   }
 
@@ -958,6 +1075,15 @@
             body: JSON.stringify({ rotate: rot })
           });
           if (typeof showToast === 'function') showToast(`Rotasi foto OV7670 diatur ke ${rot} derajat.`, 'success');
+        } catch (_) {}
+      } else if (neonAvailable) {
+        try {
+          await fetch('/api/esp?action=config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rotate: rot })
+          });
+          if (typeof showToast === 'function') showToast(`Rotasi foto OV7670 (Cloud) diatur ke ${rot} derajat.`, 'success');
         } catch (_) {}
       }
     });
