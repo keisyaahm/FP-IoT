@@ -653,6 +653,7 @@ export async function handleEspRequest(req, res, sql) {
           last_photo_trigger: "Menunggu snapshot OV7670",
           ai: {
             ok: true,
+            analyzing: false,
             is_package: null,
             confidence: 0,
             label: "Menunggu foto",
@@ -706,6 +707,7 @@ export async function handleEspRequest(req, res, sql) {
         last_photo_trigger: dev.last_photo_trigger || "Menunggu snapshot OV7670",
         ai: {
           ok: dev.ai_ok !== false,
+          analyzing: dev.ai_is_package === null && String(dev.ai_label || "").startsWith("Menganalisis"),
           is_package: dev.ai_is_package,
           confidence: Number(dev.ai_confidence || 0),
           label: dev.ai_label || "Menunggu foto",
@@ -897,14 +899,13 @@ export async function handleEspRequest(req, res, sql) {
       });
     }
 
-    const memRows = await sql`
-      SELECT label, is_package, note FROM pp_ai_feedback ORDER BY id DESC LIMIT 10
-    `;
-    const ai = await runCloudVlm(dataUrl, memRows);
+    // Phase 1: Publish captured image immediately before calling Arilo VLM
+    const pendingLabel = "Menganalisis AI...";
+    const pendingReason = "Foto baru diterima dari OV7670. Menunggu hasil Arilo Vision AI...";
 
     const [photoIns] = await sql`
       INSERT INTO pp_photos (username, trigger_label, ai_label, is_package, confidence, reason, image)
-      VALUES (${DEVICE_USERNAME}, ${trigText}, ${ai.label}, ${ai.is_package}, ${ai.confidence}, ${ai.reason}, ${dataUrl})
+      VALUES (${DEVICE_USERNAME}, ${trigText}, ${pendingLabel}, ${null}, ${0}, ${pendingReason}, ${dataUrl})
       RETURNING id
     `;
     const photoId = Number(photoIns?.id || 0);
@@ -917,10 +918,10 @@ export async function handleEspRequest(req, res, sql) {
     await sql`
       INSERT INTO pp_esp_state (
         device_id, repaired_pct, last_photo_id, last_photo_trigger, last_photo_time,
-        ai_ok, ai_is_package, ai_confidence, ai_label, ai_reason, ai_model, ai_latency_ms, updated_at
+        ai_ok, ai_is_package, ai_confidence, ai_label, ai_reason, ai_latency_ms, updated_at
       ) VALUES (
         ${deviceId}, ${decoded.repairedPct}, ${photoId}, ${trigText}, ${timeStr},
-        ${ai.ok}, ${ai.is_package}, ${ai.confidence}, ${ai.label}, ${ai.reason}, ${ai.model}, ${ai.latency_ms}, NOW()
+        TRUE, ${null}, ${0}, ${pendingLabel}, ${pendingReason}, ${0}, NOW()
       )
       ON CONFLICT (device_id) DO UPDATE SET
         repaired_pct = EXCLUDED.repaired_pct,
@@ -932,9 +933,36 @@ export async function handleEspRequest(req, res, sql) {
         ai_confidence = EXCLUDED.ai_confidence,
         ai_label = EXCLUDED.ai_label,
         ai_reason = EXCLUDED.ai_reason,
-        ai_model = EXCLUDED.ai_model,
         ai_latency_ms = EXCLUDED.ai_latency_ms,
         updated_at = NOW()
+    `;
+
+    // Phase 2: Run Arilo VLM and update the already-visible photo & state in place
+    const memRows = await sql`
+      SELECT label, is_package, note FROM pp_ai_feedback ORDER BY id DESC LIMIT 10
+    `;
+    const ai = await runCloudVlm(dataUrl, memRows);
+
+    await sql`
+      UPDATE pp_photos
+      SET ai_label = ${ai.label},
+          is_package = ${ai.is_package},
+          confidence = ${ai.confidence},
+          reason = ${ai.reason}
+      WHERE id = ${photoId}
+    `;
+
+    await sql`
+      UPDATE pp_esp_state
+      SET ai_ok = ${ai.ok},
+          ai_is_package = ${ai.is_package},
+          ai_confidence = ${ai.confidence},
+          ai_label = ${ai.label},
+          ai_reason = ${ai.reason},
+          ai_model = ${ai.model},
+          ai_latency_ms = ${ai.latency_ms},
+          updated_at = NOW()
+      WHERE device_id = ${deviceId} AND last_photo_id = ${photoId}
     `;
 
     const verdictChar = ai.is_package ? "V" : "R";

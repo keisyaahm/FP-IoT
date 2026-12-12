@@ -462,9 +462,13 @@
     if (modelEl && ai.model) modelEl.textContent = `${ai.model} · Viterbi`;
     if (setAi && ai.model) setAi.textContent = `api.arilo.id (${ai.model})`;
     if (reasonEl && ai.reason) {
-      const pct = ai.confidence ? ` (${Math.round(ai.confidence * 100)}%)` : '';
-      const lat = ai.latency_ms ? ` · ${ai.latency_ms} ms` : '';
-      reasonEl.textContent = `${ai.label || 'AI'}${pct}: ${ai.reason}${lat}`;
+      if (ai.analyzing) {
+        reasonEl.textContent = `Menganalisis AI...: ${ai.reason || 'Menunggu hasil Arilo Vision AI...'}`;
+      } else {
+        const pct = ai.confidence ? ` (${Math.round(ai.confidence * 100)}%)` : '';
+        const lat = ai.latency_ms ? ` · ${ai.latency_ms} ms` : '';
+        reasonEl.textContent = `${ai.label || 'AI'}${pct}: ${ai.reason}${lat}`;
+      }
     }
     const samples = data.training_samples || 0;
     if (trEl) trEl.textContent = `Koreksi pemilik tersimpan: ${samples} contoh`;
@@ -477,17 +481,6 @@
         state.realPhotoUrl = data.last_photo_data;
         state.lastPhotoTime = data.last_photo_time || nowTime();
         state.lastPhotoTrigger = data.last_photo_trigger || 'Snapshot OV7670 (Wi-Fi)';
-        state.aiLabel = ai.label || 'Objek';
-        state.aiConfidence = ai.confidence || 0.9;
-        if (es !== 'ALARM') {
-          if (ai.is_package === false) {
-            state.foreignObject = true;
-            state.packagePresent = false;
-          } else if (ai.is_package === true) {
-            state.foreignObject = false;
-            state.packagePresent = true;
-          }
-        }
         if (typeof triggerCameraFlash === 'function') triggerCameraFlash();
       }
     } else if (data.last_photo_url && data.last_photo_url !== lastPhotoSeen) {
@@ -495,9 +488,16 @@
       state.realPhotoUrl = `${apiUrl(data.last_photo_url)}?t=${Date.now()}`;
       state.lastPhotoTime = data.last_photo_time || nowTime();
       state.lastPhotoTrigger = data.last_photo_trigger || 'Snapshot OV7670';
-      state.aiLabel = ai.label || 'Objek';
-      state.aiConfidence = ai.confidence || 0.9;
-      if (es !== 'ALARM') {
+      if (typeof triggerCameraFlash === 'function') triggerCameraFlash();
+    }
+
+    if (state.realPhotoUrl || data.last_photo_id || data.last_photo_url) {
+      const analyzing = Boolean(ai.analyzing);
+      state.aiAnalyzing = analyzing;
+      state.aiIsPackage = typeof ai.is_package === 'boolean' ? ai.is_package : null;
+      state.aiLabel = ai.label || (analyzing ? 'Menganalisis AI...' : 'Objek');
+      state.aiConfidence = analyzing ? 0 : (ai.confidence || 0.9);
+      if (!analyzing && es !== 'ALARM') {
         if (ai.is_package === false) {
           state.foreignObject = true;
           state.packagePresent = false;
@@ -506,7 +506,6 @@
           state.packagePresent = true;
         }
       }
-      if (typeof triggerCameraFlash === 'function') triggerCameraFlash();
     }
 
     if (isLive) {
@@ -667,6 +666,8 @@
     if (previewDataUrl) state.realPhotoUrl = previewDataUrl;
     state.aiLabel = ai.label || (ai.is_package ? 'Paket' : 'Bukan Paket');
     state.aiConfidence = Number(ai.confidence || 0.85);
+    state.aiAnalyzing = false;
+    state.aiIsPackage = Boolean(ai.is_package);
     state.packagePresent = Boolean(ai.is_package);
     state.foreignObject = !ai.is_package;
     state.systemState = ai.is_package ? 'PROTECTION_MODE' : 'STANDBY';

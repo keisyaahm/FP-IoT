@@ -36,6 +36,8 @@ const state = {
   realPhotoUrl: null,
   aiLabel: '',
   aiConfidence: 0,
+  aiAnalyzing: false,
+  aiIsPackage: null,
   activityFilter: 'all',
   activities: [],
   notifications: []
@@ -53,6 +55,8 @@ window.ppLoadAccountMode = function (isDemo) {
   state.realPhotoUrl = null;
   state.aiLabel = '';
   state.aiConfidence = 0;
+  state.aiAnalyzing = false;
+  state.aiIsPackage = null;
 
   if (isDemo) {
     state.online = true;
@@ -201,13 +205,28 @@ function renderOv7670Preview() {
   if (state.realPhotoUrl) {
     const pct = state.aiConfidence ? Math.round(state.aiConfidence * 100) : 96;
     const lbl = state.aiLabel || (state.packagePresent ? 'Paket' : 'Objek');
-    detEl.textContent = `Cloud AI: ${lbl} (${pct}%)`;
-    const notPkg = !state.packagePresent || state.foreignObject;
-    const bboxCls = notPkg ? 'cam-bbox' : (state.authStatus === 'AUTHORIZED' ? 'cam-bbox authorized' : 'cam-bbox');
-    const tagTxt = notPkg ? `BUKAN PAKET ${pct}%` : `PAKET ${pct}%`;
+    let bboxCls = state.authStatus === 'AUTHORIZED' ? 'cam-bbox authorized' : 'cam-bbox';
+    let bboxStyle = '';
+    let tagTxt = '';
+
+    if (state.aiAnalyzing) {
+      detEl.textContent = 'Cloud AI: Menganalisis foto baru...';
+      tagTxt = 'MENGANALISIS AI...';
+      bboxStyle = 'border-color:#38BDF8;';
+    } else if (state.aiIsPackage === null) {
+      detEl.textContent = `Kamera OV7670: ${lbl}`;
+      tagTxt = state.alarmActive ? 'BUKTI ALARM' : 'BUKTI FOTO';
+      bboxStyle = state.alarmActive ? 'border-color:#EF4444;' : 'border-color:#38BDF8;';
+    } else {
+      detEl.textContent = `Cloud AI: ${lbl} (${pct}%)`;
+      const notPkg = (typeof state.aiIsPackage === 'boolean') ? !state.aiIsPackage : (!state.packagePresent || state.foreignObject);
+      tagTxt = notPkg ? `BUKAN PAKET ${pct}%` : `PAKET ${pct}%`;
+      if (notPkg) bboxStyle = 'border-color:#F59E0B;';
+    }
+
     sceneEl.innerHTML = `
       <img src="${state.realPhotoUrl}" alt="Foto asli kamera OV7670" class="cam-photo" />
-      <div class="${bboxCls}" style="${notPkg ? 'border-color:#F59E0B;' : ''}">
+      <div class="${bboxCls}" style="${bboxStyle}">
         <span class="cam-bbox-tag mono">${tagTxt}</span>
       </div>`;
   } else if (state.foreignObject) {
