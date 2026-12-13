@@ -530,6 +530,14 @@ export async function ensureEspSchema(sql) {
   await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS live_photo_data TEXT NOT NULL DEFAULT ''`;
   await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS live_photo_time TEXT NOT NULL DEFAULT ''`;
   await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS live_photo_seq INTEGER NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_lock BOOLEAN NOT NULL DEFAULT FALSE`;
+  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_lock_dist DOUBLE PRECISION NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_last_shift_dist DOUBLE PRECISION NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_auth_until BIGINT NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_alarm_until BIGINT NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS pending_photo_kind TEXT NOT NULL DEFAULT ''`;
+  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_live_on BOOLEAN NOT NULL DEFAULT TRUE`;
+  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_live_last_ms BIGINT NOT NULL DEFAULT 0`;
   espSchemaReady = true;
 }
 
@@ -834,6 +842,15 @@ export async function handleEspRequest(req, res, sql) {
     const connected = updatedMs > 0 && Date.now() - updatedMs <= 25000;
     const lastPhotoId = Number(dev.last_photo_id || 0);
     const livePhotoSeq = Number(dev.live_photo_seq || 0);
+    const nowMs = Date.now();
+    const alarmUntil = Number(dev.cloud_alarm_until || 0);
+    const authUntil = Number(dev.cloud_auth_until || 0);
+    let reportedState = dev.esp_state || "STANDBY";
+    if (alarmUntil > nowMs) {
+      reportedState = "ALARM";
+    } else if (dev.cloud_lock) {
+      reportedState = authUntil > nowMs ? "AUTHORIZED" : "PROTECTED";
+    }
 
     let lastPhotoData = "";
     if (lastPhotoId > 0 && lastPhotoId !== sincePhotoId) {
@@ -851,7 +868,7 @@ export async function handleEspRequest(req, res, sql) {
         mode: "cloud-direct",
         port: dev.ip_addr ? `Wi-Fi ${dev.ip_addr}` : "Wi-Fi Direct",
         baud: 0,
-        esp_state: dev.esp_state || "STANDBY",
+        esp_state: reportedState,
         dist: Number(dev.dist || 0),
         baseline: Number(dev.baseline || 0),
         delta: Number(dev.delta || 0),
@@ -896,9 +913,11 @@ export async function handleEspRequest(req, res, sql) {
   if (action === "telemetry") {
     const body = await readJsonBody(req);
     const [prev] = await sql`
-      SELECT esp_state, rotate FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1
+      SELECT esp_state, rotate, cloud_lock, cloud_lock_dist, cloud_last_shift_dist,
+             cloud_auth_until, cloud_alarm_until, pending_photo_kind, cloud_live_on, cloud_live_last_ms
+      FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1
     `;
-    const newState = String(body.state || prev?.esp_state || "STANDBY").slice(0, 32);
+    const rawState = String(body.state || prev?.esp_state || "STANDBY").slice(0, 32);
     const dist = Number(body.dist ?? 0);
     const baseline = Number(body.baseline ?? 0);
     const delta = Number(body.delta ?? 0);
@@ -910,55 +929,7 @@ export async function handleEspRequest(req, res, sql) {
     const rssi = body.rssi === undefined || body.rssi === null ? null : Number(body.rssi);
     const ipAddr = String(body.ip || body.ip_addr || "").slice(0, 64);
 
-    await sql`
-      INSERT INTO pp_esp_state (
-        device_id, esp_state, dist, baseline, delta, trig, echo,
-        sensor_ok, cam_ok, heap_kb, rssi, ip_addr, updated_at
-      ) VALUES (
-        ${deviceId}, ${newState}, ${dist}, ${baseline}, ${delta}, ${trig}, ${echo},
-        ${sensorOk}, ${camOk}, ${heapKb}, ${rssi}, ${ipAddr}, NOW()
-      )
-      ON CONFLICT (device_id) DO UPDATE SET
-        esp_state = EXCLUDED.esp_state,
-        dist = EXCLUDED.dist,
-        baseline = EXCLUDED.baseline,
-        delta = EXCLUDED.delta,
-        trig = EXCLUDED.trig,
-        echo = EXCLUDED.echo,
-        sensor_ok = COALESCE(EXCLUDED.sensor_ok, pp_esp_state.sensor_ok),
-        cam_ok = COALESCE(EXCLUDED.cam_ok, pp_esp_state.cam_ok),
-        heap_kb = COALESCE(EXCLUDED.heap_kb, pp_esp_state.heap_kb),
-        rssi = COALESCE(EXCLUDED.rssi, pp_esp_state.rssi),
-        ip_addr = CASE WHEN EXCLUDED.ip_addr <> '' THEN EXCLUDED.ip_addr ELSE pp_esp_state.ip_addr END,
-        updated_at = NOW()
-    `;
-
-    if (!prev || prev.esp_state !== newState) {
-      const pillMap = {
-        STANDBY: ["Kotak Siaga", "Siaga", "detect", "pill-safe"],
-        DETECTING: ["Benda Terdeteksi", "Mengecek", "detect", "pill-info"],
-        VERIFYING: ["Memotret & Cek Foto", "Cek Foto", "detect", "pill-info"],
-        REJECTED_WAIT: ["Bukan Paket (Diabaikan)", "Bukan Paket", "detect", "pill-warn"],
-        PROTECTED: ["Paket Masuk & Dijaga", "Dijaga", "detect", "pill-parcel"],
-        AUTHORIZED: ["Izin Ambil Aktif", "Diizinkan", "auth", "pill-safe"],
-        ALARM: ["Paket Diambil Tanpa Izin!", "Alarm", "alert", "pill-danger"],
-      };
-      const [titleTxt, stLbl, kind, pill] = pillMap[newState] || [`Status: ${newState}`, newState, "detect", "pill-info"];
-      await sql`
-        INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
-        VALUES (
-          ${DEVICE_USERNAME},
-          ${nowWibTime()},
-          ${titleTxt},
-          ${`Jarak sensor: ${fmtDist(dist, baseline, sensorOk)} (Wi-Fi).`},
-          ${fmtDist(dist, baseline, sensorOk)},
-          ${stLbl},
-          ${kind},
-          ${pill}
-        )
-      `;
-    }
-
+    // Pick queued user commands first so Reset ('K') or Authorize ('I') take immediate priority
     const cmdRows = await sql`
       WITH picked AS (
         SELECT id FROM pp_esp_commands
@@ -974,7 +945,158 @@ export async function handleEspRequest(req, res, sql) {
       WHERE c.id = picked.id
       RETURNING c.cmd
     `;
-    const cmds = cmdRows.map((r) => String(r.cmd || "").slice(0, 1)).join("");
+    const userCmds = cmdRows.map((r) => String(r.cmd || "").slice(0, 1)).join("");
+
+    // Zero-flash Cloud-Driven Smart Engine (works on already-glued ESP32 firmware!)
+    const nowMs = Date.now();
+    let cloudLock = Boolean(prev?.cloud_lock);
+    let cloudLockDist = Number(prev?.cloud_lock_dist || 0);
+    let cloudLastShiftDist = Number(prev?.cloud_last_shift_dist || 0);
+    let cloudAuthUntil = Number(prev?.cloud_auth_until || 0);
+    let cloudAlarmUntil = Number(prev?.cloud_alarm_until || 0);
+    let pendingPhotoKind = String(prev?.pending_photo_kind || "");
+    const cloudLiveOn = prev ? prev.cloud_live_on !== false : true;
+    let cloudLiveLastMs = Number(prev?.cloud_live_last_ms || 0);
+    let autoCmds = "";
+    let effectiveState = rawState;
+
+    const objPresent = dist > 0 && (baseline <= 0 ? dist <= 35.0 : (baseline - dist) >= 4.0);
+    const isGone =
+      !objPresent ||
+      (cloudLockDist > 0 && dist >= cloudLockDist + 4.5) ||
+      rawState === "ALARM";
+
+    if (userCmds.includes("K")) {
+      cloudLock = false;
+      cloudLockDist = 0;
+      cloudLastShiftDist = 0;
+      cloudAuthUntil = 0;
+      cloudAlarmUntil = 0;
+      effectiveState = "STANDBY";
+    } else if (cloudAlarmUntil > nowMs) {
+      // Keep 25-second alarm active on both Web & ESP32 physical buzzer!
+      effectiveState = "ALARM";
+      autoCmds += "BBB";
+    } else if (cloudLock || rawState === "PROTECTED") {
+      if (!cloudLock && dist > 0) {
+        cloudLock = true;
+        cloudLockDist = dist;
+        cloudLastShiftDist = dist;
+      }
+      if (isGone) {
+        if (cloudAuthUntil > nowMs || rawState === "AUTHORIZED") {
+          // Authorized pickup!
+          cloudLock = false;
+          cloudLockDist = 0;
+          cloudLastShiftDist = 0;
+          cloudAuthUntil = 0;
+          effectiveState = "STANDBY";
+          if (!userCmds.includes("C")) {
+            pendingPhotoKind = "P";
+            autoCmds += "C";
+          }
+        } else {
+          // UNAUTHORIZED REMOVAL -> instant 25s alarm + physical buzzer + theft proof photo!
+          cloudAlarmUntil = nowMs + 25000;
+          cloudLock = false;
+          cloudLockDist = 0;
+          cloudLastShiftDist = 0;
+          effectiveState = "ALARM";
+          pendingPhotoKind = "T";
+          autoCmds += "BCBB";
+        }
+      } else {
+        effectiveState = cloudAuthUntil > nowMs ? "AUTHORIZED" : "PROTECTED";
+        // Detect parcel shift >= 2.5 cm -> auto-capture Paket Geser into Riwayat
+        if (dist > 0 && cloudLastShiftDist > 0 && Math.abs(dist - cloudLastShiftDist) >= 2.5 && !userCmds.includes("C")) {
+          cloudLastShiftDist = dist;
+          pendingPhotoKind = "G";
+          autoCmds += "C";
+        }
+      }
+    } else if (objPresent && rawState !== "REJECTED_WAIT") {
+      // New parcel detected under sensor -> lock protection & snap arrival photo immediately!
+      cloudLock = true;
+      cloudLockDist = dist;
+      cloudLastShiftDist = dist;
+      effectiveState = "PROTECTED";
+      if (!userCmds.includes("C")) {
+        pendingPhotoKind = "A";
+        autoCmds += "CV";
+      }
+    } else {
+      effectiveState = rawState;
+      // Always-on CCTV Live stream (~3.5s/frame, does NOT enter Riwayat!)
+      if (cloudLiveOn && !userCmds && !autoCmds && (nowMs - cloudLiveLastMs >= 3500)) {
+        cloudLiveLastMs = nowMs;
+        pendingPhotoKind = "L";
+        autoCmds += "C";
+      }
+    }
+
+    await sql`
+      INSERT INTO pp_esp_state (
+        device_id, esp_state, dist, baseline, delta, trig, echo,
+        sensor_ok, cam_ok, heap_kb, rssi, ip_addr,
+        cloud_lock, cloud_lock_dist, cloud_last_shift_dist,
+        cloud_auth_until, cloud_alarm_until, pending_photo_kind, cloud_live_last_ms,
+        updated_at
+      ) VALUES (
+        ${deviceId}, ${effectiveState}, ${dist}, ${baseline}, ${delta}, ${trig}, ${echo},
+        ${sensorOk}, ${camOk}, ${heapKb}, ${rssi}, ${ipAddr},
+        ${cloudLock}, ${cloudLockDist}, ${cloudLastShiftDist},
+        ${cloudAuthUntil}, ${cloudAlarmUntil}, ${pendingPhotoKind}, ${cloudLiveLastMs},
+        NOW()
+      )
+      ON CONFLICT (device_id) DO UPDATE SET
+        esp_state = EXCLUDED.esp_state,
+        dist = EXCLUDED.dist,
+        baseline = EXCLUDED.baseline,
+        delta = EXCLUDED.delta,
+        trig = EXCLUDED.trig,
+        echo = EXCLUDED.echo,
+        sensor_ok = COALESCE(EXCLUDED.sensor_ok, pp_esp_state.sensor_ok),
+        cam_ok = COALESCE(EXCLUDED.cam_ok, pp_esp_state.cam_ok),
+        heap_kb = COALESCE(EXCLUDED.heap_kb, pp_esp_state.heap_kb),
+        rssi = COALESCE(EXCLUDED.rssi, pp_esp_state.rssi),
+        ip_addr = CASE WHEN EXCLUDED.ip_addr <> '' THEN EXCLUDED.ip_addr ELSE pp_esp_state.ip_addr END,
+        cloud_lock = EXCLUDED.cloud_lock,
+        cloud_lock_dist = EXCLUDED.cloud_lock_dist,
+        cloud_last_shift_dist = EXCLUDED.cloud_last_shift_dist,
+        cloud_auth_until = EXCLUDED.cloud_auth_until,
+        cloud_alarm_until = EXCLUDED.cloud_alarm_until,
+        pending_photo_kind = EXCLUDED.pending_photo_kind,
+        cloud_live_last_ms = EXCLUDED.cloud_live_last_ms,
+        updated_at = NOW()
+    `;
+
+    if (!prev || prev.esp_state !== effectiveState) {
+      const pillMap = {
+        STANDBY: ["Kotak Siaga", "Siaga", "detect", "pill-safe"],
+        DETECTING: ["Benda Terdeteksi", "Mengecek", "detect", "pill-info"],
+        VERIFYING: ["Memotret & Cek Foto", "Cek Foto", "detect", "pill-info"],
+        REJECTED_WAIT: ["Bukan Paket (Diabaikan)", "Bukan Paket", "detect", "pill-warn"],
+        PROTECTED: ["Paket Masuk & Dijaga", "Dijaga", "detect", "pill-parcel"],
+        AUTHORIZED: ["Izin Ambil Aktif", "Diizinkan", "auth", "pill-safe"],
+        ALARM: ["Paket Diambil Tanpa Izin!", "Alarm", "alert", "pill-danger"],
+      };
+      const [titleTxt, stLbl, kind, pill] = pillMap[effectiveState] || [`Status: ${effectiveState}`, effectiveState, "detect", "pill-info"];
+      await sql`
+        INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
+        VALUES (
+          ${DEVICE_USERNAME},
+          ${nowWibTime()},
+          ${titleTxt},
+          ${`Jarak sensor: ${fmtDist(dist, baseline, sensorOk)} (Wi-Fi).`},
+          ${fmtDist(dist, baseline, sensorOk)},
+          ${stLbl},
+          ${kind},
+          ${pill}
+        )
+      `;
+    }
+
+    const cmds = (userCmds + autoCmds).slice(0, 8);
     const rotate = Number(prev?.rotate || 0);
 
     return res.status(200).json({ ok: true, cmds, rotate });
@@ -982,8 +1104,16 @@ export async function handleEspRequest(req, res, sql) {
 
   if (action === "photo") {
     const rawBmp = await readRawBody(req);
-    const triggerCode = String(req.query?.trigger || "M").trim().toUpperCase().slice(0, 1) || "M";
-    const [dev] = await sql`SELECT rotate, dist, baseline, sensor_ok FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1`;
+    const rawTrigger = String(req.query?.trigger || "M").trim().toUpperCase().slice(0, 1) || "M";
+    const [dev] = await sql`
+      SELECT rotate, dist, baseline, sensor_ok, pending_photo_kind
+      FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1
+    `;
+    const pendingKind = String(dev?.pending_photo_kind || "").trim().toUpperCase().slice(0, 1);
+    const triggerCode = (rawTrigger === "M" && pendingKind) ? pendingKind : rawTrigger;
+    if (pendingKind) {
+      await sql`UPDATE pp_esp_state SET pending_photo_kind = '' WHERE device_id = ${deviceId}`;
+    }
     const rotateDeg = Number(dev?.rotate || 0);
 
     let decoded;
@@ -1171,6 +1301,7 @@ export async function handleEspRequest(req, res, sql) {
       WHERE id = ${photoId}
     `;
 
+    const shouldLock = Boolean(ai.is_package && (triggerCode === "A" || (triggerCode === "M" && liveDist > 0)));
     await sql`
       UPDATE pp_esp_state
       SET ai_ok = ${ai.ok},
@@ -1180,6 +1311,10 @@ export async function handleEspRequest(req, res, sql) {
           ai_reason = ${ai.reason},
           ai_model = ${ai.model},
           ai_latency_ms = ${ai.latency_ms},
+          cloud_lock = ${shouldLock},
+          cloud_lock_dist = CASE WHEN ${shouldLock} AND cloud_lock_dist <= 0 THEN ${liveDist} ELSE cloud_lock_dist END,
+          cloud_last_shift_dist = CASE WHEN ${shouldLock} AND cloud_last_shift_dist <= 0 THEN ${liveDist} ELSE cloud_last_shift_dist END,
+          esp_state = CASE WHEN ${shouldLock} THEN 'PROTECTED' WHEN ${!ai.is_package && triggerCode === "A"} THEN 'REJECTED_WAIT' ELSE esp_state END,
           updated_at = NOW()
       WHERE device_id = ${deviceId} AND last_photo_id = ${photoId}
     `;
@@ -1220,10 +1355,59 @@ export async function handleEspRequest(req, res, sql) {
     if (!["V", "R", "I", "C", "B", "K", "L", "S"].includes(cmd)) {
       return res.status(400).json({ ok: false, message: "Perintah tidak valid (V/R/I/C/B/K/L/S)." });
     }
-    await sql`
-      INSERT INTO pp_esp_commands (device_id, cmd, note, consumed)
-      VALUES (${deviceId}, ${cmd}, ${note.slice(0, 140)}, FALSE)
-    `;
+    if (cmd === "L" || cmd === "S") {
+      await sql`
+        INSERT INTO pp_esp_state (device_id, cloud_live_on, cloud_live_last_ms, updated_at)
+        VALUES (${deviceId}, ${cmd === "L"}, 0, NOW())
+        ON CONFLICT (device_id) DO UPDATE SET
+          cloud_live_on = EXCLUDED.cloud_live_on,
+          cloud_live_last_ms = 0
+      `;
+      return res.status(200).json({ ok: true, message: cmd === "L" ? "CCTV Live dinyalakan." : "CCTV Live dijeda." });
+    }
+    if (cmd === "K") {
+      await sql`
+        UPDATE pp_esp_state
+        SET cloud_lock = FALSE, cloud_lock_dist = 0, cloud_last_shift_dist = 0,
+            cloud_auth_until = 0, cloud_alarm_until = 0, esp_state = 'STANDBY',
+            pending_photo_kind = 'K'
+        WHERE device_id = ${deviceId}
+      `;
+      await sql`
+        INSERT INTO pp_esp_commands (device_id, cmd, note, consumed)
+        VALUES (${deviceId}, 'K', ${note.slice(0, 140)}, FALSE),
+               (${deviceId}, 'C', 'Foto otomatis setelah kalibrasi', FALSE)
+      `;
+    } else if (cmd === "I") {
+      const authUntil = Date.now() + 65000;
+      await sql`
+        UPDATE pp_esp_state
+        SET cloud_auth_until = ${authUntil}, cloud_alarm_until = 0, esp_state = 'AUTHORIZED'
+        WHERE device_id = ${deviceId}
+      `;
+      await sql`
+        INSERT INTO pp_esp_commands (device_id, cmd, note, consumed)
+        VALUES (${deviceId}, 'I', ${note.slice(0, 140)}, FALSE)
+      `;
+    } else if (cmd === "C") {
+      await sql`
+        UPDATE pp_esp_state SET pending_photo_kind = 'M' WHERE device_id = ${deviceId}
+      `;
+      await sql`
+        INSERT INTO pp_esp_commands (device_id, cmd, note, consumed)
+        VALUES (${deviceId}, 'C', ${note.slice(0, 140)}, FALSE)
+      `;
+    } else {
+      if (cmd === "V") {
+        await sql`UPDATE pp_esp_state SET cloud_lock = TRUE WHERE device_id = ${deviceId}`;
+      } else if (cmd === "R") {
+        await sql`UPDATE pp_esp_state SET cloud_lock = FALSE, cloud_alarm_until = 0 WHERE device_id = ${deviceId}`;
+      }
+      await sql`
+        INSERT INTO pp_esp_commands (device_id, cmd, note, consumed)
+        VALUES (${deviceId}, ${cmd}, ${note.slice(0, 140)}, FALSE)
+      `;
+    }
     if (note) {
       await sql`
         INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
