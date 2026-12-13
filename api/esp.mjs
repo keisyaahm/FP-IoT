@@ -533,6 +533,7 @@ async function runCloudVlm(dataUrl, memoryItems) {
     try {
       const resp = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
+        signal: AbortSignal.timeout(8000),
         headers: {
           "Authorization": `Bearer ${apiKey}`,
           "Content-Type": "application/json",
@@ -540,7 +541,7 @@ async function runCloudVlm(dataUrl, memoryItems) {
         body: JSON.stringify({
           model,
           temperature: 0.0,
-          max_tokens: 220,
+          max_tokens: 180,
           messages: [
             {
               role: "user",
