@@ -273,6 +273,75 @@ export function median3x3Rgb(rgb, w, h) {
   return out;
 }
 
+export function balanceOv7670Tone(rgb, w, h) {
+  const n = w * h;
+  if (!n) return rgb;
+  const hist = new Uint32Array(256);
+  let sumLuma = 0;
+  for (let i = 0; i < n; i++) {
+    const p = i * 3;
+    const y = (rgb[p] * 77 + rgb[p + 1] * 150 + rgb[p + 2] * 29) >> 8;
+    hist[y]++;
+    sumLuma += y;
+  }
+  const meanLuma = sumLuma / n;
+
+  // Find 5th and 95th percentile luminance to detect dark/far or clipped/close frames
+  let acc = 0;
+  let p05 = 0;
+  let p95 = 255;
+  const t05 = n * 0.05;
+  const t95 = n * 0.95;
+  for (let v = 0; v < 256; v++) {
+    acc += hist[v];
+    if (p05 === 0 && acc >= t05) p05 = v;
+    if (acc >= t95) {
+      p95 = v;
+      break;
+    }
+  }
+
+  // Adaptive gamma: lift dark distant frames, pull down blown close-up frames
+  let gamma = 1.0;
+  if (meanLuma < 92) {
+    gamma = Math.max(0.56, 0.56 + (meanLuma / 92) * 0.44);
+  } else if (meanLuma > 158 || p95 > 236) {
+    gamma = Math.min(1.42, 1.0 + Math.max((meanLuma - 150) / 170, (p95 - 228) / 90));
+  }
+
+  // Soft saturation restraint so close bright boxes do not show neon color fringing
+  const satScale = (meanLuma > 150 || p95 > 232) ? 0.78 : 0.90;
+  const lowCut = Math.min(28, Math.max(0, p05 - 6));
+  const hiCut = Math.max(210, Math.min(255, p95 + 8));
+  const span = Math.max(60, hiCut - lowCut);
+
+  const lut = new Uint8Array(256);
+  for (let v = 0; v < 256; v++) {
+    let x = (v - lowCut) / span;
+    if (x < 0) x = 0;
+    if (x > 1) x = 1;
+    // Apply adaptive gamma + soft highlight shoulder rolloff
+    x = Math.pow(x, gamma);
+    if (x > 0.82) {
+      x = 0.82 + (x - 0.82) * 0.68;
+    }
+    lut[v] = Math.max(0, Math.min(255, Math.round(x * 255)));
+  }
+
+  const out = new Uint8Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const p = i * 3;
+    const r = lut[rgb[p]];
+    const g = lut[rgb[p + 1]];
+    const b = lut[rgb[p + 2]];
+    const y = 0.299 * r + 0.587 * g + 0.114 * b;
+    out[p] = Math.max(0, Math.min(255, Math.round(y + (r - y) * satScale)));
+    out[p + 1] = Math.max(0, Math.min(255, Math.round(y + (g - y) * satScale)));
+    out[p + 2] = Math.max(0, Math.min(255, Math.round(y + (b - y) * satScale)));
+  }
+  return out;
+}
+
 export function rotateRgb(rgb, w, h, deg) {
   const rot = (((Number(deg) || 0) % 360) + 360) % 360;
   if (rot === 0) return { rgb, width: w, height: h };
@@ -825,7 +894,8 @@ export async function handleEspRequest(req, res, sql) {
     }
 
     const med = median3x3Rgb(decoded.rgb, decoded.width, decoded.height);
-    const rotated = rotateRgb(med, decoded.width, decoded.height, rotateDeg);
+    const balanced = balanceOv7670Tone(med, decoded.width, decoded.height);
+    const rotated = rotateRgb(balanced, decoded.width, decoded.height, rotateDeg);
     const compactPngBuf = encodePngRgb(rotated.rgb, rotated.width, rotated.height);
     const aiDataUrl = `data:image/png;base64,${compactPngBuf.toString("base64")}`;
     const upscaled = upscale2xRgb(rotated.rgb, rotated.width, rotated.height);
@@ -836,17 +906,34 @@ export async function handleEspRequest(req, res, sql) {
       A: "Otomatis saat benda masuk",
       T: "Bukti saat diambil tanpa izin",
       P: "Bukti setelah diambil dengan izin",
+      K: "Otomatis setelah kalibrasi ulang",
       M: "Diambil manual dari web",
     };
     const trigText = triggerNames[triggerCode] || `Trigger ${triggerCode}`;
     const timeStr = nowWibTime();
     const distStr = fmtDist(dev?.dist, dev?.baseline, dev?.sensor_ok);
 
-    if (triggerCode === "T" || triggerCode === "P") {
-      const evTitle = triggerCode === "T" ? "Bukti Foto Pengambilan Tanpa Izin!" : "Bukti Foto Pengambilan Sah";
-      const evStatus = triggerCode === "T" ? "ALARM!" : "Diambil Sah";
-      const evPill = triggerCode === "T" ? "pill-danger" : "pill-safe";
-      const evKind = triggerCode === "T" ? "alert" : "auth";
+    if (triggerCode === "T" || triggerCode === "P" || triggerCode === "K") {
+      const evTitle =
+        triggerCode === "T" ? "Bukti Foto Pengambilan Tanpa Izin!" :
+        triggerCode === "P" ? "Bukti Foto Pengambilan Sah" :
+        "Kalibrasi Selesai (Kotak Siaga)";
+      const evStatus =
+        triggerCode === "T" ? "ALARM!" :
+        triggerCode === "P" ? "Diambil Sah" :
+        "Siaga";
+      const evPill =
+        triggerCode === "T" ? "pill-danger" :
+        triggerCode === "P" ? "pill-safe" :
+        "pill-info";
+      const evKind =
+        triggerCode === "T" ? "alert" :
+        triggerCode === "P" ? "auth" :
+        "detect";
+      const forcedState =
+        triggerCode === "T" ? "ALARM" :
+        triggerCode === "K" ? "STANDBY" :
+        null;
 
       const [photoIns] = await sql`
         INSERT INTO pp_photos (username, trigger_label, ai_label, is_package, confidence, reason, image)
@@ -861,13 +948,14 @@ export async function handleEspRequest(req, res, sql) {
       `;
       await sql`
         INSERT INTO pp_esp_state (
-          device_id, repaired_pct, last_photo_id, last_photo_trigger, last_photo_time,
+          device_id, esp_state, repaired_pct, last_photo_id, last_photo_trigger, last_photo_time,
           ai_ok, ai_is_package, ai_label, ai_reason, updated_at
         ) VALUES (
-          ${deviceId}, ${decoded.repairedPct}, ${photoId}, ${trigText}, ${timeStr},
+          ${deviceId}, ${forcedState || "STANDBY"}, ${decoded.repairedPct}, ${photoId}, ${trigText}, ${timeStr},
           TRUE, ${null}, ${evTitle}, ${evTitle}, NOW()
         )
         ON CONFLICT (device_id) DO UPDATE SET
+          esp_state = COALESCE(${forcedState}, pp_esp_state.esp_state),
           repaired_pct = EXCLUDED.repaired_pct,
           last_photo_id = EXCLUDED.last_photo_id,
           last_photo_trigger = EXCLUDED.last_photo_trigger,
@@ -882,7 +970,7 @@ export async function handleEspRequest(req, res, sql) {
           ${DEVICE_USERNAME},
           ${timeStr},
           ${evTitle},
-          ${`Foto bukti OV7670 via Wi-Fi Direct (Viterbi ${decoded.repairedPct}%).`},
+          ${`Foto OV7670 via Wi-Fi Direct (Viterbi ${decoded.repairedPct}%).`},
           ${distStr},
           ${evStatus},
           ${evKind},
@@ -891,7 +979,7 @@ export async function handleEspRequest(req, res, sql) {
       `;
       return res.status(200).json({
         ok: true,
-        verdict: "E",
+        verdict: triggerCode === "K" ? "K" : "E",
         evidence_only: true,
         photo_id: photoId,
         repaired_pct: decoded.repairedPct,

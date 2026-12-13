@@ -396,6 +396,11 @@
     }
 
     const btnConn = document.getElementById('btn-connect-serial');
+    const btnRefPorts = document.getElementById('btn-refresh-ports');
+    const portSel = document.getElementById('serial-port-select');
+    if (btnConn) btnConn.disabled = !backendAvailable;
+    if (btnRefPorts) btnRefPorts.disabled = !backendAvailable;
+    if (portSel) portSel.disabled = !backendAvailable;
     const serInfo = document.getElementById('set-serial-info');
     const setWifi = document.getElementById('set-wifi');
     const pillTxt = document.getElementById('device-pill-text');
@@ -1095,7 +1100,12 @@
   ['ctrl-reset-btn', 'reset-alarm-btn'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', () => {
-      if (serialConnected || cloudEspOnline) sendEspCommand('K', 'Kalibrasi ulang baseline & kembali ke STANDBY');
+      if (serialConnected || cloudEspOnline) {
+        const msg = id === 'reset-alarm-btn'
+          ? 'Kalibrasi ulang baseline & otomatis ambil foto kotak'
+          : 'Reset alarm, kalibrasi ulang & ambil foto kotak';
+        sendEspCommand('K', msg);
+      }
     });
   });
 

@@ -132,15 +132,44 @@ void OV7670::QQVGARGB565()
   //i2c.writeRegister(ADDR, REG_COM10, 0x02); //VSYNC negative
   //i2c.writeRegister(ADDR, REG_MVFP, 0x2b);  //mirror flip
 
-  i2c.writeRegister(ADDR, 0xb0, 0x84);// no clue what this is but it's most important for colors
-  saturation(0);
-  // Tame AEC/AGC to avoid clipping bright packages to white
-  i2c.writeRegister(ADDR, REG_AEW, 0x3e);  // AE upper limit (default 0x75)
-  i2c.writeRegister(ADDR, REG_AEB, 0x30);  // AE lower limit (default 0x63)
-  i2c.writeRegister(ADDR, REG_VPT, 0x72);  // Fast-mode AE operating region
-  i2c.writeRegister(ADDR, REG_COM9, 0x18); // Cap AGC gain ceiling to 4x (default 32x)
-  i2c.writeRegister(ADDR, REG_COM8, 0xa7); // FASTAEC | BFILT | AGC | AWB | AEC (no unlimited step)
-  i2c.writeRegister(ADDR, 0x6f, 0x9f);     // Simple AWB
+  i2c.writeRegister(ADDR, 0xb0, 0x84); // Color matrix enable
+  saturation(-1);                      // Redam oversaturasi pada objek dekat/terang
+  i2c.writeRegister(ADDR, 0x55, 0x00); // BRIGHT: netral
+  i2c.writeRegister(ADDR, 0x56, 0x36); // CONTRAS: lembut agar highlight tidak meledak & bayangan tetap terbaca
+  i2c.writeRegister(ADDR, REG_COM13, 0x88); // Gamma enable + UV auto-adjust
+
+  // Kurva Gamma S-Curve OmniVision: angkat area gelap (jauh) & tahan area terang (dekat)
+  i2c.writeRegister(ADDR, 0x7a, 0x20);
+  i2c.writeRegister(ADDR, 0x7b, 0x10);
+  i2c.writeRegister(ADDR, 0x7c, 0x1e);
+  i2c.writeRegister(ADDR, 0x7d, 0x35);
+  i2c.writeRegister(ADDR, 0x7e, 0x5a);
+  i2c.writeRegister(ADDR, 0x7f, 0x69);
+  i2c.writeRegister(ADDR, 0x80, 0x76);
+  i2c.writeRegister(ADDR, 0x81, 0x80);
+  i2c.writeRegister(ADDR, 0x82, 0x88);
+  i2c.writeRegister(ADDR, 0x83, 0x8f);
+  i2c.writeRegister(ADDR, 0x84, 0x96);
+  i2c.writeRegister(ADDR, 0x85, 0xa3);
+  i2c.writeRegister(ADDR, 0x86, 0xaf);
+  i2c.writeRegister(ADDR, 0x87, 0xc4);
+  i2c.writeRegister(ADDR, 0x88, 0xd7);
+  i2c.writeRegister(ADDR, 0x89, 0xe8);
+
+  // Histogram-based AEC/AGC seimbang (jauh tidak gelap, dekat tidak overexposed)
+  i2c.writeRegister(ADDR, REG_AEW, 0x58);    // Batas atas luminance seimbang
+  i2c.writeRegister(ADDR, REG_AEB, 0x40);    // Batas bawah luminance seimbang
+  i2c.writeRegister(ADDR, REG_VPT, 0x82);    // Rentang operasi fast-AEC
+  i2c.writeRegister(ADDR, REG_HAECC1, 0x78);
+  i2c.writeRegister(ADDR, REG_HAECC2, 0x68);
+  i2c.writeRegister(ADDR, REG_HAECC3, 0xd8);
+  i2c.writeRegister(ADDR, REG_HAECC4, 0xd8);
+  i2c.writeRegister(ADDR, REG_HAECC5, 0xf0);
+  i2c.writeRegister(ADDR, REG_HAECC6, 0x90);
+  i2c.writeRegister(ADDR, REG_HAECC7, 0x94);
+  i2c.writeRegister(ADDR, REG_COM9, 0x28);   // Batas AGC 8x (cukup terang jauh, aman dekat)
+  i2c.writeRegister(ADDR, REG_COM8, 0xe7);   // FASTAEC | AECSTEP | BFILT | AGC | AWB | AEC
+  i2c.writeRegister(ADDR, 0x6f, 0x9f);       // Simple AWB
 }
 
 void OV7670::QQQVGARGB565()
@@ -160,15 +189,44 @@ void OV7670::QQQVGARGB565()
   
   //i2c.writeRegister(ADDR, REG_MVFP, 0x2b);  //mirror flip
    
-  i2c.writeRegister(ADDR, 0xb0, 0x84);// no clue what this is but it's most important for colors
-  saturation(0);
-  // Tame AEC/AGC to avoid clipping bright packages to white
-  i2c.writeRegister(ADDR, REG_AEW, 0x3e);  // AE upper limit (default 0x75)
-  i2c.writeRegister(ADDR, REG_AEB, 0x30);  // AE lower limit (default 0x63)
-  i2c.writeRegister(ADDR, REG_VPT, 0x72);  // Fast-mode AE operating region
-  i2c.writeRegister(ADDR, REG_COM9, 0x18); // Cap AGC gain ceiling to 4x (default 32x)
-  i2c.writeRegister(ADDR, REG_COM8, 0xa7); // FASTAEC | BFILT | AGC | AWB | AEC (no unlimited step)
-  i2c.writeRegister(ADDR, 0x6f, 0x9f);     // Simple AWB
+  i2c.writeRegister(ADDR, 0xb0, 0x84); // Color matrix enable
+  saturation(-1);                      // Redam oversaturasi pada objek dekat/terang
+  i2c.writeRegister(ADDR, 0x55, 0x00); // BRIGHT: netral
+  i2c.writeRegister(ADDR, 0x56, 0x36); // CONTRAS: lembut agar highlight tidak meledak & bayangan tetap terbaca
+  i2c.writeRegister(ADDR, REG_COM13, 0x88); // Gamma enable + UV auto-adjust
+
+  // Kurva Gamma S-Curve OmniVision: angkat area gelap (jauh) & tahan area terang (dekat)
+  i2c.writeRegister(ADDR, 0x7a, 0x20);
+  i2c.writeRegister(ADDR, 0x7b, 0x10);
+  i2c.writeRegister(ADDR, 0x7c, 0x1e);
+  i2c.writeRegister(ADDR, 0x7d, 0x35);
+  i2c.writeRegister(ADDR, 0x7e, 0x5a);
+  i2c.writeRegister(ADDR, 0x7f, 0x69);
+  i2c.writeRegister(ADDR, 0x80, 0x76);
+  i2c.writeRegister(ADDR, 0x81, 0x80);
+  i2c.writeRegister(ADDR, 0x82, 0x88);
+  i2c.writeRegister(ADDR, 0x83, 0x8f);
+  i2c.writeRegister(ADDR, 0x84, 0x96);
+  i2c.writeRegister(ADDR, 0x85, 0xa3);
+  i2c.writeRegister(ADDR, 0x86, 0xaf);
+  i2c.writeRegister(ADDR, 0x87, 0xc4);
+  i2c.writeRegister(ADDR, 0x88, 0xd7);
+  i2c.writeRegister(ADDR, 0x89, 0xe8);
+
+  // Histogram-based AEC/AGC seimbang (jauh tidak gelap, dekat tidak overexposed)
+  i2c.writeRegister(ADDR, REG_AEW, 0x58);    // Batas atas luminance seimbang
+  i2c.writeRegister(ADDR, REG_AEB, 0x40);    // Batas bawah luminance seimbang
+  i2c.writeRegister(ADDR, REG_VPT, 0x82);    // Rentang operasi fast-AEC
+  i2c.writeRegister(ADDR, REG_HAECC1, 0x78);
+  i2c.writeRegister(ADDR, REG_HAECC2, 0x68);
+  i2c.writeRegister(ADDR, REG_HAECC3, 0xd8);
+  i2c.writeRegister(ADDR, REG_HAECC4, 0xd8);
+  i2c.writeRegister(ADDR, REG_HAECC5, 0xf0);
+  i2c.writeRegister(ADDR, REG_HAECC6, 0x90);
+  i2c.writeRegister(ADDR, REG_HAECC7, 0x94);
+  i2c.writeRegister(ADDR, REG_COM9, 0x28);   // Batas AGC 8x (cukup terang jauh, aman dekat)
+  i2c.writeRegister(ADDR, REG_COM8, 0xe7);   // FASTAEC | AECSTEP | BFILT | AGC | AWB | AEC
+  i2c.writeRegister(ADDR, 0x6f, 0x9f);       // Simple AWB
 }
 
 bool OV7670::autoDetectSCCB()

@@ -665,7 +665,7 @@ function render() {
   // Gauge + Izin Ambil Toggle Button
   updateGauge();
   const isAuthOn = state.authStatus === 'AUTHORIZED';
-  const authBlocked = !state.packagePresent || state.alarmActive || state.alarmMuted || state.authStatus === 'PENDING';
+  const authBlocked = !isConn || !state.packagePresent || state.alarmActive || state.alarmMuted || state.authStatus === 'PENDING';
 
   const authBadgeText = state.alarmActive || state.alarmMuted ? 'ALARM BUNYI' :
     isAuthOn ? `DIIZINKAN · ${state.authRemaining} DTK` :
@@ -722,9 +722,10 @@ function render() {
     }
   }
 
-  // Duration buttons sync
+  // Duration buttons sync + disable when auth cannot be toggled
   document.querySelectorAll('.dur-btn').forEach(b => {
     b.classList.toggle('selected', Number(b.dataset.sec) === state.selectedDuration);
+    b.disabled = !isAuthOn && authBlocked;
   });
 
   // 4-Column Activity Log Table
@@ -798,13 +799,17 @@ function render() {
   const ss = document.getElementById('set-state');
   if (ss) ss.textContent = isConn ? prot : 'Belum Terhubung';
   const tb = document.getElementById('test-buzzer-btn');
-  if (tb) tb.disabled = false;
+  if (tb) {
+    tb.disabled = !isConn;
+    tb.title = isConn ? 'Bunyikan tes buzzer pada alat' : 'Hubungkan kotak paket dulu untuk mengetes buzzer';
+  }
 
   // Smart Disabled States: disable buttons that should not be pressed yet
   const snapBtn = document.getElementById('btn-snap-cam');
   if (snapBtn) {
-    snapBtn.disabled = !isConn;
-    snapBtn.title = isConn ? 'Ambil foto baru dari kamera kotak' : 'Hubungkan kotak paket dulu untuk mengambil foto';
+    snapBtn.disabled = !isConn || state.aiAnalyzing;
+    snapBtn.title = !isConn ? 'Hubungkan kotak paket dulu untuk mengambil foto' :
+      state.aiAnalyzing ? 'Sedang mengambil & memeriksa foto...' : 'Ambil foto baru dari kamera kotak';
   }
   const hasVerifiablePhoto = Boolean(state.realPhotoUrl || state.packagePresent || state.foreignObject);
   const trPkg = document.getElementById('btn-train-pkg');
@@ -812,10 +817,18 @@ function render() {
   if (trPkg) trPkg.disabled = !hasVerifiablePhoto || state.aiAnalyzing;
   if (trNon) trNon.disabled = !hasVerifiablePhoto || state.aiAnalyzing;
 
+  const canDownload = Boolean(state.realPhotoUrl || state.packagePresent);
   const dlBtn = document.getElementById('btn-download-photo');
   if (dlBtn) {
-    const canDownload = Boolean(state.realPhotoUrl || state.packagePresent);
     dlBtn.disabled = !canDownload;
+  }
+  const quickRotBtn = document.getElementById('btn-quick-rotate');
+  if (quickRotBtn) {
+    quickRotBtn.disabled = !canDownload;
+  }
+  const rotSel = document.getElementById('cam-rotate-select');
+  if (rotSel) {
+    rotSel.disabled = !isConn && !canDownload;
   }
 
   const resetBtn = document.getElementById('ctrl-reset-btn');
@@ -824,7 +837,10 @@ function render() {
     resetBtn.disabled = !canReset;
   }
   const calBtn = document.getElementById('reset-alarm-btn');
-  if (calBtn) calBtn.disabled = !isConn;
+  if (calBtn) {
+    calBtn.disabled = !isConn;
+    calBtn.title = isConn ? 'Kalibrasi ulang jarak kotak kosong & otomatis ambil foto baru' : 'Hubungkan kotak paket dulu untuk kalibrasi ulang';
+  }
 
   const markReadBtn = document.getElementById('mark-read-btn');
   if (markReadBtn) markReadBtn.disabled = unread === 0;

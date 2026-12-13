@@ -45,13 +45,13 @@ const uint8_t FRAME_MAGIC_V2[8] = {0xAA, 0x55, 'P', 'K', 'P', '2', '\r', '\n'};
 const uint8_t STAT_MAGIC[8]     = {0xAA, 0x55, 'S', 'T', 'A', 'T', '\r', '\n'};
 
 // ================= PARAMETER DETEKSI PAKETPROOF (RESPON CEPAT & ALARM NYARING) =================
-const float SELISIH_PAKET_CM           = 5.0;   // Trigger drop when baseline > 0 (wall/floor)
+const float SELISIH_PAKET_CM           = 4.0;   // Sensitif untuk paket tipis maupun kardus
 const float MAX_BASELINE_CM            = 120.0; // Empty distance beyond this (or OOR/0) -> zero-baseline mode
 const float OPEN_AIR_TRIGGER_CM        = 35.0;  // Object trigger distance when baseline == 0 (open-air)
 const float GERAK_TOLERANSI_CM         = 10.0;  // Tidak perlu tunggu diam lama
 const unsigned long STABIL_MS          = 120;   // INSTAN: begitu benda terdeteksi (~0.12 dtk) langsung jepret foto!
 const unsigned long HILANG_DEBOUNCE_MS = 100;   // INSTAN: begitu paket diangkat (~0.1 dtk) langsung bunyi alarm!
-const unsigned long VERIFY_TIMEOUT_MS  = 12000;
+const unsigned long VERIFY_TIMEOUT_MS  = 6000;  // Maksimal 6 dtk tunggu AI, setelah itu otomatis aktifkan proteksi
 const unsigned long IZIN_TIMEOUT_MS    = 60000;
 const unsigned long ALARM_DURASI_MS    = 25000; // Alarm nyaring lebih lama: 25 detik penuh!
 const unsigned long TELEMETRY_MS       = 400;
@@ -173,6 +173,15 @@ void buzzerPickupDone() {
 
 void buzzerRearm() {
   playToneStep(1800, 120, 0);
+}
+
+void tickAlarmSiren() {
+  if (currentState != STATE_ALARM) return;
+  if ((millis() / 180) % 2 == 0) {
+    buzzerTone(3100);
+  } else {
+    buzzerTone(2400);
+  }
 }
 
 // ================= SENSOR ULTRASONIK HC-SR04 =================
@@ -433,6 +442,7 @@ int httpReadResponseBody(WiFiClientSecure& client, char* outBuf, size_t outSize,
   size_t bodyLen = 0;
 
   while ((client.connected() || client.available()) && (millis() - start) < timeoutMs) {
+    tickAlarmSiren();
     if (!client.available()) {
       delay(5);
       continue;
@@ -528,6 +538,7 @@ char cloudUploadCurrentFrame(char triggerCode) {
   const size_t chunkSize = 1024;
   size_t sent = 0;
   while (sent < (size_t)frameSize && client.connected()) {
+    tickAlarmSiren();
     size_t toSend = min(chunkSize, (size_t)frameSize - sent);
     size_t written = client.write(camera->frame + sent, toSend);
     if (written == 0) break;
@@ -592,7 +603,7 @@ void cloudSendTelemetryAndPoll(float jarak) {
 
   WiFiClientSecure client;
   client.setInsecure();
-  client.setTimeout(8);
+  client.setTimeout(3);
   if (!client.connect(CLOUD_HOST, CLOUD_PORT)) return;
 
   char hdr[256];
@@ -618,7 +629,7 @@ void cloudSendTelemetryAndPoll(float jarak) {
   client.flush();
 
   char respBody[256];
-  int status = httpReadResponseBody(client, respBody, sizeof(respBody), 8000);
+  int status = httpReadResponseBody(client, respBody, sizeof(respBody), 3500);
   client.stop();
 
   if (status < 200 || status >= 300) return;
@@ -633,7 +644,13 @@ void cloudSendTelemetryAndPoll(float jarak) {
 
 void captureAndDispatchFrame(char triggerCode, float jarakSekarang) {
   bool sccbOk = camera->checkAndEnsureMode(true);
-  bool frameOk = camera->oneFrame();
+  // Buang 4 frame awal agar AEC/AGC OV7670 menyesuaikan cahaya objek saat ini (jauh/dekat)
+  bool frameOk = false;
+  for (int f = 0; f < 5; f++) {
+    tickAlarmSiren();
+    frameOk = camera->oneFrame();
+    if (!frameOk) break;
+  }
   cameraReady = sccbOk && frameOk;
   if (!frameOk) {
     sendTelemetry(jarakSekarang);
@@ -710,6 +727,8 @@ void executeCommandChar(char cmd, float jarakSekarang) {
     waktuTelemetry = millis();
     cloudTelemetryDirty = true;
     buzzerReady();
+    // Langsung ambil foto otomatis setelah kalibrasi ulang sebagai kondisi referensi kotak
+    captureAndDispatchFrame('K', jarakBaseline);
   }
 }
 
@@ -768,11 +787,7 @@ void loop() {
 
   if (currentState == STATE_ALARM) {
     // Sirine resonansi puncak 3100 Hz / 2400 Hz (paling nyaring di buzzer 12 mm!)
-    if ((sekarang / 180) % 2 == 0) {
-      buzzerTone(3100);
-    } else {
-      buzzerTone(2400);
-    }
+    tickAlarmSiren();
     if (sekarang - waktuAlarmMulai >= ALARM_DURASI_MS) {
       buzzerOff();
       kalibrasiBaseline();
@@ -795,7 +810,7 @@ void loop() {
         if (!adaObjek) {
           setState(STATE_STANDBY, jarak);
         } else if (sekarang - waktuMulaiDeteksi >= STABIL_MS) {
-          // Langsung jepret & kirim foto begitu benda terdeteksi tanpa tunggu gerak berhenti!
+          // Langsung jepret & kirim foto begitu benda terdeteksi tanpa perlu klik tombol!
           setState(STATE_VERIFYING, jarak);
           waktuVerifikasiMulai = sekarang;
           buzzerSnap();
@@ -806,7 +821,15 @@ void loop() {
       case STATE_VERIFYING:
         buzzerOff();
         if (cekHilangStabil(adaObjek, sekarang)) {
-          setState(STATE_STANDBY, jarak);
+          // Jika benda sudah cukup lama berada di kotak lalu langsung diambil sebelum AI selesai, tetap bunyikan alarm & foto bukti!
+          if (sekarang - waktuVerifikasiMulai >= 800) {
+            waktuAlarmMulai = sekarang;
+            setState(STATE_ALARM, jarak);
+            tickAlarmSiren();
+            captureAndDispatchFrame('T', jarak);
+          } else {
+            setState(STATE_STANDBY, jarak);
+          }
         } else if (sekarang - waktuVerifikasiMulai >= VERIFY_TIMEOUT_MS) {
           // Fail-safe: aktifkan proteksi jika server AI belum merespons
           setState(STATE_PROTECTED, jarak);
@@ -824,10 +847,10 @@ void loop() {
       case STATE_PROTECTED:
         buzzerOff();
         if (cekHilangStabil(adaObjek, sekarang)) {
-          // Nyalakan sirine SEDETIK ITU JUGA sebelum upload foto bukti agar tidak ada jeda diam!
-          buzzerTone(3100);
+          // Nyalakan sirine SEDETIK ITU JUGA dan tetap berbunyi selama memotret & upload bukti pencurian!
           waktuAlarmMulai = sekarang;
           setState(STATE_ALARM, jarak);
+          tickAlarmSiren();
           captureAndDispatchFrame('T', jarak);
         }
         break;
