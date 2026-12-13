@@ -974,9 +974,9 @@ export async function handleEspRequest(req, res, sql) {
       cloudAlarmUntil = 0;
       effectiveState = "STANDBY";
     } else if (cloudAlarmUntil > nowMs) {
-      // Keep 25-second alarm active on both Web & ESP32 physical buzzer!
+      // Kirim 14x 'B' (~4.5 detik bunyi non-stop per poll) selama 25 detik penuh ke buzzer fisik GPIO 18!
       effectiveState = "ALARM";
-      autoCmds += "BBB";
+      autoCmds += "BBBBBBBBBBBBBB";
     } else if (cloudLock || rawState === "PROTECTED") {
       if (!cloudLock && dist > 0) {
         cloudLock = true;
@@ -996,14 +996,14 @@ export async function handleEspRequest(req, res, sql) {
             autoCmds += "C";
           }
         } else {
-          // UNAUTHORIZED REMOVAL -> instant 25s alarm + physical buzzer + theft proof photo!
+          // UNAUTHORIZED REMOVAL -> langsung bunyikan buzzer fisik keras + foto bukti + bunyi lagi!
           cloudAlarmUntil = nowMs + 25000;
           cloudLock = false;
           cloudLockDist = 0;
           cloudLastShiftDist = 0;
           effectiveState = "ALARM";
           pendingPhotoKind = "T";
-          autoCmds += "BCBB";
+          autoCmds += "BBBBBBCBBBBBB";
         }
       } else {
         effectiveState = cloudAuthUntil > nowMs ? "AUTHORIZED" : "PROTECTED";
@@ -1096,7 +1096,7 @@ export async function handleEspRequest(req, res, sql) {
       `;
     }
 
-    const cmds = (userCmds + autoCmds).slice(0, 8);
+    const cmds = (userCmds + autoCmds).slice(0, 15);
     const rotate = Number(prev?.rotate || 0);
 
     return res.status(200).json({ ok: true, cmds, rotate });
@@ -1301,7 +1301,8 @@ export async function handleEspRequest(req, res, sql) {
       WHERE id = ${photoId}
     `;
 
-    const shouldLock = Boolean(ai.is_package && (triggerCode === "A" || (triggerCode === "M" && liveDist > 0)));
+    const sensorHasObj = liveDist > 0 && (liveBase <= 0 ? liveDist <= 35.0 : (liveBase - liveDist) >= 4.0);
+    const shouldLock = Boolean(ai.is_package && sensorHasObj && (triggerCode === "A" || triggerCode === "M"));
     await sql`
       UPDATE pp_esp_state
       SET ai_ok = ${ai.ok},
