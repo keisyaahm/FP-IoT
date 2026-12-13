@@ -4,14 +4,14 @@
 const sessionStart = Date.now();
 
 const DEMO_ACTIVITIES = [
-  { time: '10:20:05', title: 'Paket Tiba', detail: 'HC-SR04 (<30 cm stabil 3 dtk) & OV7670 mengambil foto otomatis.', distance: '12.5 cm', status: 'Aman', kind: 'detect', pill: 'pill-parcel' },
-  { time: '09:05:12', title: 'Perangkat Terhubung', detail: 'Sensor HC-SR04, Kamera OV7670, dan buzzer siap memantau.', distance: '40.0 cm', status: 'Daring', kind: 'auth', pill: 'pill-info' },
-  { time: '09:00:00', title: 'Sistem Diaktifkan', detail: 'ESP32, sensor ultrasonik, dan Kamera OV7670 siap digunakan.', distance: '40.0 cm', status: 'Siaga', kind: 'detect', pill: 'pill-safe' }
+  { time: '10:20:05', title: 'Paket Tiba', detail: 'Sensor mendeteksi paket masuk dan kamera langsung memotret bukti.', distance: '18.5 cm', status: 'Dijaga', kind: 'detect', pill: 'pill-parcel' },
+  { time: '09:05:12', title: 'Alat Terhubung', detail: 'Kamera, sensor jarak, dan alarm kotak siap memantau.', distance: '40.0 cm', status: 'Aktif', kind: 'auth', pill: 'pill-info' },
+  { time: '09:00:00', title: 'Kotak Siaga', detail: 'Alat menyala dan mulai memantau area kotak.', distance: '40.0 cm', status: 'Siaga', kind: 'detect', pill: 'pill-safe' }
 ];
 
 const DEMO_NOTIFICATIONS = [
-  { id: 1, time: '10:20:05', title: 'Paket Terdeteksi (Menunggu Diambil)', detail: 'OV7670 mengambil foto bukti kedatangan. Pengambilan tanpa izin memicu alarm.', level: 'pill-parcel', label: 'Terlindungi', unread: true },
-  { id: 2, time: '09:00:00', title: 'Perangkat Terhubung', detail: 'Sensor HC-SR04, Kamera OV7670, dan buzzer siap digunakan.', level: 'pill-info', label: 'Daring', unread: false }
+  { id: 1, time: '10:20:05', title: 'Ada Paket Baru di Kotak', detail: 'Foto paket sudah tersimpan. Beri izin dulu sebelum mengambilnya.', level: 'pill-parcel', label: 'Dijaga', unread: true },
+  { id: 2, time: '09:00:00', title: 'Kotak Paket Aktif', detail: 'Alat sudah terhubung dan siap menjaga kiriman Anda.', level: 'pill-info', label: 'Aktif', unread: false }
 ];
 
 const state = {
@@ -90,20 +90,19 @@ window.ppLoadAccountMode = function (isDemo) {
   const reasonEl = document.getElementById('ai-reason-line');
   if (reasonEl) {
     reasonEl.textContent = isDemo
-      ? 'Contoh hasil pengecekan AI untuk akun demo. Klik Uji Foto atau sambungkan ESP32 untuk foto asli.'
-      : 'Alat ESP32 belum terhubung. Sambungkan alat di menu Alat & Koneksi, atau klik Uji Foto Galeri untuk tes AI langsung.';
+      ? 'Contoh hasil pengecekan foto untuk akun demo. Klik Cek Foto dari HP untuk mencoba foto Anda sendiri.'
+      : 'Kotak belum tersambung. Nyalakan alat di dekat Wi-Fi, atau klik Cek Foto dari HP untuk mengetes foto.';
   }
   render();
 };
 
 const TITLES = {
   dashboard: ['Beranda', 'Kondisi kotak paket hari ini.'],
-  packages: ['Paket & Peta', 'Lacak paket olshop, pesanan makanan, dan posisi di peta gratis'],
-  twin3d: ['Kotak 3D (Wall-45)', 'Model 3D interaktif casing putih PETG, kamera 45 derajat, dan sensor jarak'],
-  activity: ['Riwayat Kejadian', 'Catatan waktu paket datang, izin ambil, dan alarm'],
-  authorize: ['Izin Ambil Paket', 'Masukkan PIN agar alarm diam sementara saat paket diambil'],
-  notifications: ['Pemberitahuan', 'Info terbaru dari kotak paket Anda'],
-  settings: ['Alat & Koneksi', 'Sambungkan ESP32, cek sensor jarak, kamera, dan Cloud AI']
+  packages: ['Lacak Paket', 'Pantau posisi paket belanja dan pesanan makanan di peta.'],
+  twin3d: ['Model 3D', 'Bentuk casing 3D kotak paket ukuran 12,8 x 10,4 x 10 cm.'],
+  activity: ['Riwayat', 'Catatan paket masuk, izin ambil, dan bunyi alarm.'],
+  notifications: ['Pemberitahuan', 'Kabar terbaru dari kotak paket Anda.'],
+  settings: ['Pengaturan Alat', 'Cek kondisi koneksi, sensor jarak, kamera, dan alarm kotak.']
 };
 
 function timeGreeting() {
@@ -178,8 +177,8 @@ function renderOv7670Preview() {
   const trigEl = document.getElementById('cam-last-trigger');
   if (trigEl) {
     trigEl.textContent = state.lastPhotoTime === '--:--:--'
-      ? 'Belum ada foto diambil. Sambungkan ESP32 atau klik Uji Foto dari Galeri / HP.'
-      : `Difoto pukul ${state.lastPhotoTime} WIB · Pemicu: ${state.lastPhotoTrigger}`;
+      ? 'Belum ada foto. Tekan Ambil Foto atau pilih foto dari HP.'
+      : `Diambil pukul ${state.lastPhotoTime} WIB · ${state.lastPhotoTrigger}`;
   }
   const detEl = document.getElementById('cam-detect-label');
   const stateEl = document.getElementById('cam-state-label');
@@ -191,10 +190,10 @@ function renderOv7670Preview() {
       stateEl.textContent = 'ALARM';
       stateEl.style.color = '#FCA5A5';
     } else if (state.authStatus === 'AUTHORIZED') {
-      stateEl.textContent = 'IZIN AKTIF';
+      stateEl.textContent = 'DIIZINKAN';
       stateEl.style.color = '#4ADE80';
     } else if (state.packagePresent) {
-      stateEl.textContent = 'PROTEKSI';
+      stateEl.textContent = 'DIJAGA';
       stateEl.style.color = '#7DD3FC';
     } else {
       stateEl.textContent = 'SIAGA';
@@ -204,51 +203,51 @@ function renderOv7670Preview() {
 
   if (state.realPhotoUrl) {
     const pct = state.aiConfidence ? Math.round(state.aiConfidence * 100) : 96;
-    const lbl = state.aiLabel || (state.packagePresent ? 'Paket' : 'Objek');
+    const lbl = state.aiLabel || (state.packagePresent ? 'Paket' : 'Benda lain');
     let bboxCls = state.authStatus === 'AUTHORIZED' ? 'cam-bbox authorized' : 'cam-bbox';
     let bboxStyle = '';
     let tagTxt = '';
 
     if (state.aiAnalyzing) {
-      detEl.textContent = 'Cloud AI: Menganalisis foto baru...';
-      tagTxt = 'MENGANALISIS AI...';
+      detEl.textContent = 'Sedang mengecek isi foto...';
+      tagTxt = 'MENGECEK FOTO...';
       bboxStyle = 'border-color:#38BDF8;';
     } else if (state.aiIsPackage === null) {
-      detEl.textContent = `Kamera OV7670: ${lbl}`;
-      tagTxt = state.alarmActive ? 'BUKTI ALARM' : 'BUKTI FOTO';
+      detEl.textContent = `Foto kotak: ${lbl}`;
+      tagTxt = state.alarmActive ? 'FOTO ALARM' : 'FOTO KOTAK';
       bboxStyle = state.alarmActive ? 'border-color:#EF4444;' : 'border-color:#38BDF8;';
     } else {
-      detEl.textContent = `Cloud AI: ${lbl} (${pct}%)`;
+      detEl.textContent = `Terdeteksi: ${lbl} (${pct}%)`;
       const notPkg = (typeof state.aiIsPackage === 'boolean') ? !state.aiIsPackage : (!state.packagePresent || state.foreignObject);
       tagTxt = notPkg ? `BUKAN PAKET ${pct}%` : `PAKET ${pct}%`;
       if (notPkg) bboxStyle = 'border-color:#F59E0B;';
     }
 
     sceneEl.innerHTML = `
-      <img src="${state.realPhotoUrl}" alt="Foto asli kamera OV7670" class="cam-photo" />
+      <img src="${state.realPhotoUrl}" alt="Foto terbaru kotak paket" class="cam-photo" />
       <div class="${bboxCls}" style="${bboxStyle}">
         <span class="cam-bbox-tag mono">${tagTxt}</span>
       </div>`;
   } else if (state.foreignObject) {
-    detEl.textContent = 'Cloud AI: Objek Asing / Bukan Paket (91%)';
-    if (stateEl) { stateEl.textContent = 'REJECTED_WAIT'; stateEl.style.color = '#FCD34D'; }
+    detEl.textContent = 'Benda di kotak bukan paket (diabaikan)';
+    if (stateEl) { stateEl.textContent = 'DIABAIKAN'; stateEl.style.color = '#FCD34D'; }
     sceneEl.innerHTML = `
       <div class="cam-empty-state" style="background:#1E293B;">
-        <div class="cam-empty-frame mono" style="border-color:#F59E0B; color:#FDE68A;">BUKAN PAKET (91%) · DIABAIKAN</div>
+        <div class="cam-empty-frame mono" style="border-color:#F59E0B; color:#FDE68A;">BUKAN PAKET · DIABAIKAN</div>
       </div>`;
   } else if (state.packagePresent) {
-    detEl.textContent = 'Cloud AI: Paket Terkonfirmasi (96%)';
+    detEl.textContent = 'Paket terdeteksi di dalam kotak (96%)';
     const bboxCls = state.authStatus === 'AUTHORIZED' ? 'cam-bbox authorized' : 'cam-bbox';
     sceneEl.innerHTML = `
-      <img src="assets/cam-parcel.jpg" alt="Foto snapshot paket dari kamera OV7670" class="cam-photo" />
+      <img src="assets/cam-parcel.jpg" alt="Foto paket di kotak" class="cam-photo" />
       <div class="${bboxCls}">
-        <span class="cam-bbox-tag mono">CLOUD AI PAKET 96%</span>
+        <span class="cam-bbox-tag mono">PAKET AMAN 96%</span>
       </div>`;
   } else {
-    detEl.textContent = state.alarmActive ? 'OV7670: Bukti Pengambilan Tanpa Izin!' : 'OV7670: Area Kosong (Siaga)';
+    detEl.textContent = state.alarmActive ? 'Paket diangkat tanpa izin!' : 'Area kotak masih kosong';
     sceneEl.innerHTML = `
       <div class="cam-empty-state ${state.alarmActive ? 'alarm' : ''}">
-        <div class="cam-empty-frame mono">${state.alarmActive ? 'OBJEK HILANG TANPA IZIN' : 'AREA KOSONG · SIAGA'}</div>
+        <div class="cam-empty-frame mono">${state.alarmActive ? 'PAKET DIAMBIL TANPA IZIN' : 'KOTAK KOSONG · SIAGA'}</div>
       </div>`;
   }
 }
@@ -261,74 +260,76 @@ function renderAlertAndStepper() {
   if (card && !alertDismissed) {
     card.style.display = 'flex';
     if (state.alarmActive) {
-      card.className = 'pixel-status ps-alert';
-      face.innerHTML = PIXEL_FACES.alert;
-      title.textContent = 'Peringatan! Paket Diambil Tanpa Izin';
-      sub.textContent = 'Alarm di kotak berbunyi dan kamera menyimpan foto bukti.';
+      card.className = 'pixel-status ps-alert clean-status-bar';
+      if (face) face.innerHTML = PIXEL_FACES.alert;
+      if (title) title.textContent = 'Ada yang mengambil paket tanpa izin!';
+      if (sub) sub.textContent = 'Alarm kotak berbunyi dan kamera menyimpan foto bukti.';
     } else if (state.alarmMuted) {
-      card.className = 'pixel-status ps-alert';
-      face.innerHTML = PIXEL_FACES.alert;
-      title.textContent = `Alarm Dibisukan Sementara (${state.muteRemaining} dtk)`;
-      sub.textContent = 'Tekan Reset / Siaga kalau kondisi sudah aman.';
+      card.className = 'pixel-status ps-alert clean-status-bar';
+      if (face) face.innerHTML = PIXEL_FACES.alert;
+      if (title) title.textContent = `Alarm didiamkan sementara (${state.muteRemaining} detik)`;
+      if (sub) sub.textContent = 'Tekan Reset kalau keadaan sudah aman.';
     } else if (state.authStatus === 'AUTHORIZED') {
-      card.className = 'pixel-status ps-great';
-      face.innerHTML = PIXEL_FACES.great;
-      title.textContent = `Silakan Ambil Paket (${state.authRemaining} dtk tersisa)`;
-      sub.textContent = 'Alarm mati sementara. Paket aman diambil sekarang.';
+      card.className = 'pixel-status ps-great clean-status-bar';
+      if (face) face.innerHTML = PIXEL_FACES.great;
+      if (title) title.textContent = `Silakan ambil paket (${state.authRemaining} detik tersisa)`;
+      if (sub) sub.textContent = 'Alarm mati sementara agar paket bisa diambil dengan tenang.';
     } else if (state.foreignObject) {
-      card.className = 'pixel-status ps-ok';
-      face.innerHTML = PIXEL_FACES.ok;
-      title.textContent = 'Benda di Kotak Bukan Paket';
-      sub.textContent = 'Kamera AI mendeteksi benda biasa, jadi penjagaan tidak dinyalakan agar tidak bunyi palsu.';
+      card.className = 'pixel-status ps-ok clean-status-bar';
+      if (face) face.innerHTML = PIXEL_FACES.ok;
+      if (title) title.textContent = 'Benda di kotak bukan paket';
+      if (sub) sub.textContent = 'Kamera mengenali benda biasa, jadi alarm tidak dinyalakan.';
     } else if (state.packagePresent) {
-      card.className = 'pixel-status ps-ok';
-      face.innerHTML = PIXEL_FACES.ok;
-      title.textContent = 'Paket Aman di Dalam Kotak';
-      sub.textContent = 'Kamera dan sensor sudah memastikan ada paket. Alarm berbunyi kalau diambil tanpa izin.';
+      card.className = 'pixel-status ps-ok clean-status-bar';
+      if (face) face.innerHTML = PIXEL_FACES.ok;
+      if (title) title.textContent = 'Paket aman di dalam kotak';
+      if (sub) sub.textContent = 'Alarm akan berbunyi kalau paket diangkat tanpa izin.';
     } else {
-      card.className = 'pixel-status ps-great';
-      face.innerHTML = PIXEL_FACES.great;
-      title.textContent = 'Kotak Sedang Kosong';
-      sub.textContent = 'Alat siaga menunggu kurir menaruh paket berikutnya.';
+      card.className = 'pixel-status ps-great clean-status-bar';
+      if (face) face.innerHTML = PIXEL_FACES.great;
+      if (title) title.textContent = 'Kotak sedang kosong';
+      if (sub) sub.textContent = 'Alat siaga menunggu paket berikutnya datang.';
     }
   }
 
   renderOv7670Preview();
 
-  // Render 4-step vertical package timeline
+  const stepEl = document.getElementById('package-stepper');
+  if (!stepEl) return;
   const stepPill = document.getElementById('stepper-pill');
   const steps = [
     {
       title: 'Paket Tiba',
-      sub: state.packagePresent ? 'Terdeteksi stabil oleh HC-SR04 (12.5 cm)' : 'Menunggu paket diletakkan di area 30x30 cm',
+      sub: state.packagePresent ? 'Paket sudah terdeteksi di dalam kotak' : 'Menunggu paket diletakkan',
       cls: state.packagePresent || state.alarmActive || state.alarmMuted ? 'done' : 'current',
       tag: state.packagePresent ? 'Selesai' : 'Siaga'
     },
     {
-      title: 'Mode Proteksi Aktif',
-      sub: 'Sensor mengunci keberadaan paket dan buzzer siaga lokal',
+      title: 'Sedang Dijaga',
+      sub: 'Alarm siaga bila paket diangkat tanpa izin',
       cls: state.alarmActive || state.alarmMuted ? 'done' : state.authStatus === 'AUTHORIZED' ? 'done' : state.packagePresent ? 'current' : '',
       tag: state.packagePresent ? 'Aktif' : 'Menunggu'
     },
     {
-      title: 'Otorisasi Pemilik (ACK)',
-      sub: state.authStatus === 'AUTHORIZED' ? `Izin aktif ${state.authRemaining} detik (${state.lastCommandId})` : 'Memerlukan verifikasi PIN pemilik sebelum diambil',
+      title: 'Izin Ambil',
+      sub: state.authStatus === 'AUTHORIZED' ? `Izin aktif ${state.authRemaining} detik` : 'Masukkan PIN sebelum mengambil paket',
       cls: state.authStatus === 'AUTHORIZED' ? 'current' : '',
       tag: state.authStatus === 'AUTHORIZED' ? 'ON' : 'OFF'
     },
     {
-      title: state.alarmActive || state.alarmMuted ? 'Peringatan Tanpa Otorisasi' : 'Paket Diambil Sah',
-      sub: state.alarmActive || state.alarmMuted ? 'Buzzer dipicu lokal oleh ESP32 (reset untuk siaga)' : 'Buzzer tetap senyap saat diambil dalam jendela izin',
+      title: state.alarmActive || state.alarmMuted ? 'Diambil Tanpa Izin' : 'Paket Diambil Aman',
+      sub: state.alarmActive || state.alarmMuted ? 'Alarm berbunyi (tekan Reset untuk menghentikan)' : 'Alarm tetap diam saat diambil dengan izin',
       cls: state.alarmActive || state.alarmMuted ? 'danger' : '',
-      tag: state.alarmActive ? 'Alarm' : state.alarmMuted ? 'Senyap' : 'Berikutnya'
+      tag: state.alarmActive ? 'Alarm' : state.alarmMuted ? 'Diam' : 'Berikutnya'
     }
   ];
 
   const activeIdx = state.alarmActive || state.alarmMuted ? 4 : state.authStatus === 'AUTHORIZED' ? 3 : state.packagePresent ? 2 : 1;
-  stepPill.textContent = `Tahap ${activeIdx} / 4`;
-  stepPill.className = `pill ${state.alarmActive || state.alarmMuted ? 'pill-danger' : state.authStatus === 'AUTHORIZED' ? 'pill-safe' : 'pill-info'}`;
-
-  document.getElementById('package-stepper').innerHTML = steps.map(s => `
+  if (stepPill) {
+    stepPill.textContent = `Tahap ${activeIdx} / 4`;
+    stepPill.className = `pill ${state.alarmActive || state.alarmMuted ? 'pill-danger' : state.authStatus === 'AUTHORIZED' ? 'pill-safe' : 'pill-info'}`;
+  }
+  stepEl.innerHTML = steps.map(s => `
     <div class="step-row ${s.cls}">
       <div class="step-track"><div class="step-dot"></div><div class="step-line"></div></div>
       <div>
@@ -371,10 +372,10 @@ function stopMuteTimer() {
 }
 
 function getProtectionText() {
-  if (!state.hardwareConnected) return 'OFF (BELUM TERHUBUNG)';
-  if (state.systemState === 'STANDBY') return 'SIAGA';
-  if (state.systemState === 'AUTHORIZED_PICKUP') return 'DIIZINKAN';
-  return 'AKTIF';
+  if (!state.hardwareConnected) return 'Belum Terhubung';
+  if (state.systemState === 'STANDBY') return 'Siaga';
+  if (state.systemState === 'AUTHORIZED_PICKUP') return 'Diizinkan';
+  return 'Aktif';
 }
 
 function switchView(name) {
@@ -425,38 +426,38 @@ function updateGauge() {
   if (state.alarmActive) {
     ratio = 1.0;
     stroke = '#DC2626';
-    val.textContent = 'ALARM AKTIF';
-    sub.textContent = 'Reset alarm sebelum memulai sesi pengambilan baru.';
+    val.textContent = 'Alarm Bunyi';
+    sub.textContent = 'Tekan Reset kalau keadaan sudah aman.';
   } else if (state.alarmMuted) {
     ratio = Math.max(0.08, state.muteRemaining / 60);
     stroke = '#B45309';
-    val.textContent = `Senyap ${state.muteRemaining} dtk`;
-    sub.textContent = 'Membisukan alarm tidak memberikan otorisasi pengambilan.';
+    val.textContent = `Diam ${state.muteRemaining} dtk`;
+    sub.textContent = 'Alarm diam sementara. Tekan Reset kalau sudah aman.';
   } else if (state.authStatus === 'AUTHORIZED') {
     ratio = Math.max(0.05, state.authRemaining / state.selectedDuration);
     stroke = '#15803D';
     val.textContent = `Izin ${state.authRemaining} dtk`;
-    sub.textContent = 'Klik lagi untuk membatalkan izin. Izin berakhir otomatis setelah durasi habis.';
+    sub.textContent = 'Silakan ambil paket sekarang. Tekan lagi jika ingin batal.';
   } else if (state.authStatus === 'PENDING') {
     ratio = 0.5;
     stroke = '#B45309';
-    val.textContent = 'Menunggu ACK';
-    sub.textContent = `Mengirim command ${state.lastCommandId} ke ESP32...`;
+    val.textContent = 'Mengirim...';
+    sub.textContent = 'Sedang mengirim izin ke kotak paket...';
   } else if (state.authStatus === 'FAILED') {
     ratio = 0.15;
     stroke = '#DC2626';
-    val.textContent = 'Gagal ACK';
-    sub.textContent = 'Perangkat offline atau belum ada paket. Periksa koneksi.';
+    val.textContent = 'Gagal';
+    sub.textContent = 'Kotak belum merespons. Cek apakah alat sudah menyala.';
   } else if (state.packagePresent) {
     ratio = 0.72;
     stroke = '#3062DC';
-    val.textContent = 'Terlindungi';
-    sub.textContent = 'Aktifkan izin sebelum mengambil paket.';
+    val.textContent = 'Dijaga';
+    sub.textContent = 'Tekan tombol di bawah sebelum mengambil paket.';
   } else {
     ratio = 0.12;
     stroke = '#94A3B8';
     val.textContent = 'Siaga';
-    sub.textContent = 'Belum ada paket. Otorisasi tersedia setelah paket terdeteksi.';
+    sub.textContent = 'Tombol aktif begitu ada paket di kotak.';
   }
 
   arc.style.stroke = stroke;
@@ -469,13 +470,15 @@ function render() {
   const topProt = document.getElementById('top-prot-label');
   if (topProt) topProt.textContent = prot;
 
-  // Topbar device status & disconnected ESP32 onboarding visibility
   const dp = document.getElementById('device-pill');
   const isConn = Boolean(state.hardwareConnected && state.online);
-  dp.classList.toggle('offline', !isConn);
-  document.getElementById('device-pill-text').textContent = isConn
-    ? (window.__ppIsDemo ? 'Kotak Demo · Aktif' : 'ESP32 · Terhubung')
-    : 'Alat Belum Terhubung';
+  if (dp) dp.classList.toggle('offline', !isConn);
+  const dpTxt = document.getElementById('device-pill-text');
+  if (dpTxt) {
+    dpTxt.textContent = isConn
+      ? (window.__ppIsDemo ? 'Mode Demo' : 'Alat Terhubung')
+      : 'Belum Terhubung';
+  }
 
   const guideCard = document.getElementById('connect-guide-card');
   if (guideCard) guideCard.style.display = isConn ? 'none' : 'flex';
@@ -484,16 +487,18 @@ function render() {
 
   const camHud = document.getElementById('twin-cam-hud');
   if (camHud) {
-    camHud.textContent = !isConn ? 'Wall-45 · Menunggu ESP32' :
-      state.alarmActive ? 'Wall-45 · BUKTI ALARM' :
-      state.foreignObject ? 'Wall-45 · BUKAN PAKET' :
-      state.packagePresent ? 'Wall-45 · CLOUD AI PAKET' : 'Wall-45 · OV7670 (45°)';
+    camHud.textContent = !isConn ? 'Kamera 45° · Sensor 55°' :
+      state.alarmActive ? 'Alarm Bunyi' :
+      state.foreignObject ? 'Bukan Paket' :
+      state.packagePresent ? 'Paket Dijaga' : 'Kotak Siaga';
   }
 
   const unread = state.notifications.filter(n => n.unread).length;
   const badge = document.getElementById('notif-badge');
-  badge.textContent = unread;
-  badge.classList.toggle('hidden', unread === 0);
+  if (badge) {
+    badge.textContent = unread;
+    badge.classList.toggle('hidden', unread === 0);
+  }
 
   // Sync 3D Digital Twin
   if (twin) {
@@ -509,105 +514,116 @@ function render() {
     ? '-- cm'
     : (typeof state.distanceCm === 'number' && state.distanceCm > 0)
       ? `${state.distanceCm.toFixed(1)} cm`
-      : (state.openAirLabel || 'Area Terbuka');
-  document.getElementById('twin-dist-hud').textContent = isConn
-    ? `HC-SR04 (90°): ${distText}`
-    : 'ESP32 Belum Terhubung';
+      : (state.openAirLabel || 'Area Kosong');
+  const distHud = document.getElementById('twin-dist-hud');
+  if (distHud) distHud.textContent = isConn ? `Jarak: ${distText}` : 'Alat Belum Terhubung';
 
-  // Hero Card (5 States)
+  // Optional Hero Card (if present)
   const hero = document.getElementById('hero-card');
-  hero.classList.toggle('alarm-mode', state.alarmActive || state.alarmMuted);
-  const chip = document.getElementById('hero-chip');
-  const title = document.getElementById('hero-title');
-  const desc = document.getElementById('hero-desc');
-  const pBtn = document.getElementById('hero-primary-btn');
-  const mBtn = document.getElementById('hero-mute-btn');
-  mBtn.style.display = (state.alarmActive || state.alarmMuted) ? 'inline-flex' : 'none';
-
-  if (state.alarmActive) {
-    chip.textContent = 'ALARM';
-    title.textContent = 'PERINGATAN: PAKET DIPINDAHKAN TANPA IZIN!';
-    desc.textContent = 'Pergerakan tidak sah terdeteksi. Reset untuk kembali ke siaga.';
-    pBtn.textContent = 'Reset Alarm / Standby';
-    mBtn.textContent = 'Bisukan 60 dtk';
-  } else if (state.alarmMuted) {
-    chip.textContent = `ALARM SENYAP (${state.muteRemaining} dtk)`;
-    title.textContent = 'Alarm Dibisukan';
-    desc.textContent = 'Alarm dibisukan sementara. Peringatan tetap aktif sampai direset.';
-    pBtn.textContent = 'Reset Alarm / Standby';
-    mBtn.textContent = 'Aktifkan Buzzer';
-  } else if (state.authStatus === 'AUTHORIZED') {
-    chip.textContent = `IZIN ${state.authRemaining} DETIK`;
-    title.textContent = 'Otorisasi Diberikan (Buzzer Muted 60s)';
-    desc.textContent = 'Ambil paket dalam 60 detik. Perlindungan kembali otomatis saat izin berakhir.';
-    pBtn.textContent = 'Batalkan Izin';
-  } else if (state.packagePresent) {
-    chip.textContent = 'TERLINDUNGI';
-    title.textContent = 'Paket Terdeteksi (Menunggu Diambil)';
-    desc.textContent = 'Paket terlindungi. Pengambilan tanpa izin akan memicu alarm.';
-    pBtn.textContent = 'Izinkan Pengambilan Paket';
-  } else {
-    chip.textContent = 'SIAGA';
-    title.textContent = 'Belum Ada Paket';
-    desc.textContent = 'Sistem siap. Simulasikan kedatangan untuk memulai perlindungan.';
-    pBtn.textContent = 'Simulasi Paket Datang';
+  if (hero) {
+    hero.classList.toggle('alarm-mode', state.alarmActive || state.alarmMuted);
+    const chip = document.getElementById('hero-chip');
+    const title = document.getElementById('hero-title');
+    const desc = document.getElementById('hero-desc');
+    const pBtn = document.getElementById('hero-primary-btn');
+    const mBtn = document.getElementById('hero-mute-btn');
+    if (mBtn) mBtn.style.display = (state.alarmActive || state.alarmMuted) ? 'inline-flex' : 'none';
+    if (chip && title && desc && pBtn) {
+      if (state.alarmActive) {
+        chip.textContent = 'ALARM';
+        title.textContent = 'Paket Diambil Tanpa Izin!';
+        desc.textContent = 'Alarm berbunyi. Tekan Reset untuk kembali siaga.';
+        pBtn.textContent = 'Reset Alarm';
+        if (mBtn) mBtn.textContent = 'Diamkan 60 dtk';
+      } else if (state.alarmMuted) {
+        chip.textContent = `DIAM ${state.muteRemaining} DTK`;
+        title.textContent = 'Alarm Didiamkan';
+        desc.textContent = 'Alarm diam sementara. Tekan Reset kalau sudah aman.';
+        pBtn.textContent = 'Reset Alarm';
+        if (mBtn) mBtn.textContent = 'Bunyikan Lagi';
+      } else if (state.authStatus === 'AUTHORIZED') {
+        chip.textContent = `IZIN ${state.authRemaining} DTK`;
+        title.textContent = 'Izin Ambil Aktif';
+        desc.textContent = 'Silakan ambil paket sebelum waktu habis.';
+        pBtn.textContent = 'Batalkan Izin';
+      } else if (state.packagePresent) {
+        chip.textContent = 'DIJAGA';
+        title.textContent = 'Ada Paket di Kotak';
+        desc.textContent = 'Alarm akan bunyi jika diambil tanpa izin.';
+        pBtn.textContent = 'Izinkan Ambil Paket';
+      } else {
+        chip.textContent = 'SIAGA';
+        title.textContent = 'Kotak Kosong';
+        desc.textContent = 'Alat siap memantau paket yang masuk.';
+        pBtn.textContent = 'Coba Simulasi';
+      }
+    }
   }
 
-  // 4 Stat Tiles
+  // 3 Stat Tiles
   const pkgPill = document.getElementById('tile-pkg-pill');
   const pkgVal = document.getElementById('tile-pkg-val');
-  if (!isConn) {
-    pkgPill.className = 'pill pill-warn'; pkgPill.textContent = 'OFFLINE'; pkgVal.textContent = 'Belum Terhubung';
-  } else if (state.alarmActive) {
-    pkgPill.className = 'pill pill-danger'; pkgPill.textContent = 'ALARM'; pkgVal.textContent = 'Tanpa Izin';
-  } else if (state.alarmMuted) {
-    pkgPill.className = 'pill pill-warn'; pkgPill.textContent = 'SENYAP 60s'; pkgVal.textContent = 'Alarm Senyap';
-  } else if (state.authStatus === 'AUTHORIZED') {
-    pkgPill.className = 'pill pill-safe'; pkgPill.textContent = 'IZIN 60s'; pkgVal.textContent = 'Otorisasi Aktif';
-  } else if (state.packagePresent) {
-    pkgPill.className = 'pill pill-parcel'; pkgPill.textContent = 'TERLINDUNGI'; pkgVal.textContent = 'Paket Terdeteksi';
-  } else {
-    pkgPill.className = 'pill pill-info'; pkgPill.textContent = 'SIAGA'; pkgVal.textContent = 'Belum Ada Paket';
+  if (pkgPill && pkgVal) {
+    if (!isConn) {
+      pkgPill.className = 'pill pill-warn'; pkgPill.textContent = 'OFFLINE'; pkgVal.textContent = 'Belum Terhubung';
+    } else if (state.alarmActive) {
+      pkgPill.className = 'pill pill-danger'; pkgPill.textContent = 'ALARM'; pkgVal.textContent = 'Tanpa Izin';
+    } else if (state.alarmMuted) {
+      pkgPill.className = 'pill pill-warn'; pkgPill.textContent = 'DIAM'; pkgVal.textContent = 'Alarm Diam';
+    } else if (state.authStatus === 'AUTHORIZED') {
+      pkgPill.className = 'pill pill-safe'; pkgPill.textContent = 'DIIZINKAN'; pkgVal.textContent = 'Boleh Diambil';
+    } else if (state.packagePresent) {
+      pkgPill.className = 'pill pill-parcel'; pkgPill.textContent = 'DIJAGA'; pkgVal.textContent = 'Ada Paket';
+    } else {
+      pkgPill.className = 'pill pill-info'; pkgPill.textContent = 'SIAGA'; pkgVal.textContent = 'Kosong';
+    }
   }
 
-  document.getElementById('tile-dist-val').textContent = distText;
+  const distTile = document.getElementById('tile-dist-val');
+  if (distTile) distTile.textContent = distText;
 
   const alPill = document.getElementById('tile-alarm-pill');
   const alIcon = document.getElementById('tile-alarm-icon');
   const alVal = document.getElementById('tile-alarm-val');
-  if (state.alarmActive) {
-    alPill.className = 'pill pill-danger'; alPill.textContent = 'ALARM';
-    alIcon.className = 'stat-icon danger'; alVal.textContent = 'Berbunyi';
-  } else if (state.alarmMuted) {
-    alPill.className = 'pill pill-warn'; alPill.textContent = 'OFF';
-    alIcon.className = 'stat-icon kraft'; alVal.textContent = `Senyap ${state.muteRemaining}s`;
-  } else if (state.authStatus === 'AUTHORIZED') {
-    alPill.className = 'pill pill-safe'; alPill.textContent = 'OFF';
-    alIcon.className = 'stat-icon safe'; alVal.textContent = `Senyap ${state.authRemaining}s`;
-  } else {
-    alPill.className = 'pill pill-safe'; alPill.textContent = 'OFF';
-    alIcon.className = 'stat-icon safe'; alVal.textContent = 'Siaga';
+  if (alPill && alIcon && alVal) {
+    if (state.alarmActive) {
+      alPill.className = 'pill pill-danger'; alPill.textContent = 'BUNYI';
+      alIcon.className = 'stat-icon danger'; alVal.textContent = 'Berbunyi';
+    } else if (state.alarmMuted) {
+      alPill.className = 'pill pill-warn'; alPill.textContent = 'DIAM';
+      alIcon.className = 'stat-icon kraft'; alVal.textContent = `Diam ${state.muteRemaining} dtk`;
+    } else if (state.authStatus === 'AUTHORIZED') {
+      alPill.className = 'pill pill-safe'; alPill.textContent = 'DIAM';
+      alIcon.className = 'stat-icon safe'; alVal.textContent = `Izin ${state.authRemaining} dtk`;
+    } else {
+      alPill.className = 'pill pill-safe'; alPill.textContent = 'DIAM';
+      alIcon.className = 'stat-icon safe'; alVal.textContent = 'Siaga';
+    }
   }
 
   const protPill = document.getElementById('tile-prot-pill');
-  protPill.className = `pill ${prot === 'ACTIVE' ? 'pill-info' : prot === 'STANDBY' ? 'pill-safe' : 'pill-warn'}`;
-  protPill.textContent = prot;
-  document.getElementById('tile-prot-val').textContent = prot;
+  if (protPill) {
+    protPill.className = `pill ${prot === 'Aktif' ? 'pill-info' : prot === 'Siaga' ? 'pill-safe' : 'pill-warn'}`;
+    protPill.textContent = prot;
+  }
+  const protVal = document.getElementById('tile-prot-val');
+  if (protVal) protVal.textContent = prot;
 
-  // Gauge + Otorisasi Toggle Button (solid single color, ON/OFF)
+  // Gauge + Izin Ambil Toggle Button
   updateGauge();
   const isAuthOn = state.authStatus === 'AUTHORIZED';
   const authBlocked = !state.packagePresent || state.alarmActive || state.alarmMuted || state.authStatus === 'PENDING';
 
-  const authBadgeText = state.alarmActive || state.alarmMuted ? 'ALARM AKTIF' :
+  const authBadgeText = state.alarmActive || state.alarmMuted ? 'ALARM BUNYI' :
     isAuthOn ? `DIIZINKAN · ${state.authRemaining} DTK` :
-    state.authStatus === 'PENDING' ? 'MENUNGGU ACK' : 'BELUM DIIZINKAN';
+    state.authStatus === 'PENDING' ? 'MENGIRIM...' : 'BELUM DIIZINKAN';
   const authBadgeCls = state.alarmActive || state.alarmMuted ? 'pill-danger' :
     isAuthOn ? 'pill-safe' :
     state.authStatus === 'PENDING' ? 'pill-warn' : 'pill-info';
 
   for (const id of ['quick-auth-pill', 'auth-state-pill']) {
     const el = document.getElementById(id);
+    if (!el) continue;
     el.className = `pill ${authBadgeCls}`;
     el.textContent = authBadgeText;
   }
@@ -617,35 +633,40 @@ function render() {
     ['page-auth-btn', 'page-auth-btn-label', 'page-auth-tag']
   ]) {
     const b = document.getElementById(btnId);
+    if (!b) continue;
     b.disabled = !isAuthOn && authBlocked;
     b.classList.toggle('btn-active-on', isAuthOn);
     b.classList.toggle('btn-primary', !isAuthOn);
-    document.getElementById(lblId).textContent = 'Izinkan Pengambilan Paket';
-    document.getElementById(tagId).textContent = isAuthOn ? 'ON' : 'OFF';
+    const l = document.getElementById(lblId);
+    const t = document.getElementById(tagId);
+    if (l) l.textContent = isAuthOn ? 'Batalkan Izin' : 'Izinkan Ambil Paket';
+    if (t) t.textContent = isAuthOn ? 'ON' : 'OFF';
   }
 
   // Kontrol Alarm Card
   const acPill = document.getElementById('alarm-ctrl-pill');
   const acNote = document.getElementById('alarm-ctrl-note');
   const muteBtn = document.getElementById('ctrl-mute-btn');
-  if (state.alarmActive) {
-    acPill.className = 'pill pill-danger'; acPill.textContent = 'ALARM AKTIF';
-    acNote.textContent = 'Alarm sedang berbunyi. Bisukan sementara selama 60 detik atau reset ke siaga.';
-    muteBtn.disabled = false;
-    muteBtn.className = 'btn btn-warn';
-    muteBtn.textContent = 'Bisukan 60 dtk';
-  } else if (state.alarmMuted) {
-    acPill.className = 'pill pill-warn'; acPill.textContent = `SENYAP ${state.muteRemaining} DTK`;
-    acNote.textContent = 'Mode senyap berakhir otomatis setelah 60 detik. Membisukan alarm tidak memberi otorisasi.';
-    muteBtn.disabled = false;
-    muteBtn.className = 'btn btn-danger';
-    muteBtn.textContent = 'Aktifkan Buzzer';
-  } else {
-    acPill.className = 'pill pill-safe'; acPill.textContent = 'SIAGA';
-    acNote.textContent = 'Bisukan tersedia saat alarm aktif. Mode senyap berakhir otomatis setelah 60 detik.';
-    muteBtn.disabled = true;
-    muteBtn.className = 'btn btn-secondary';
-    muteBtn.textContent = 'Bisukan 60 dtk';
+  if (acPill && acNote && muteBtn) {
+    if (state.alarmActive) {
+      acPill.className = 'pill pill-danger'; acPill.textContent = 'BUNYI';
+      acNote.textContent = 'Alarm sedang berbunyi. Diamkan 60 detik atau tekan Reset.';
+      muteBtn.disabled = false;
+      muteBtn.className = 'btn btn-warn';
+      muteBtn.textContent = 'Diamkan 60 dtk';
+    } else if (state.alarmMuted) {
+      acPill.className = 'pill pill-warn'; acPill.textContent = `DIAM ${state.muteRemaining} DTK`;
+      acNote.textContent = 'Alarm diam sementara. Tekan Reset kalau sudah aman.';
+      muteBtn.disabled = false;
+      muteBtn.className = 'btn btn-danger';
+      muteBtn.textContent = 'Bunyikan Lagi';
+    } else {
+      acPill.className = 'pill pill-safe'; acPill.textContent = 'DIAM';
+      acNote.textContent = 'Alarm berbunyi kalau ada yang mengambil paket tanpa izin.';
+      muteBtn.disabled = true;
+      muteBtn.className = 'btn btn-secondary';
+      muteBtn.textContent = 'Diamkan 60 dtk';
+    }
   }
 
   // Duration buttons sync
@@ -655,7 +676,7 @@ function render() {
 
   // 4-Column Activity Log Table
   const renderTable = items => items.length === 0
-    ? `<tr><td colspan="4" style="text-align:center; padding:18px 8px; color:var(--ink-secondary);">Belum ada catatan kejadian. Data akan muncul saat paket masuk, foto diambil, atau alarm dites.</td></tr>`
+    ? `<tr><td colspan="4" style="text-align:center; padding:18px 8px; color:var(--ink-secondary);">Belum ada catatan kejadian hari ini.</td></tr>`
     : items.map(i => `
     <tr>
       <td class="mono" style="font-size:12px; color:var(--ink-secondary); white-space:nowrap;">${i.time}</td>
@@ -668,44 +689,63 @@ function render() {
     </tr>
   `).join('');
 
-  document.getElementById('recent-activity-table').innerHTML = renderTable(state.activities.slice(0, 4));
+  const recTbl = document.getElementById('recent-activity-table');
+  if (recTbl) recTbl.innerHTML = renderTable(state.activities.slice(0, 4));
   const filtered = state.activityFilter === 'all' ? state.activities : state.activities.filter(a => a.kind === state.activityFilter);
-  document.getElementById('full-activity-table').innerHTML = renderTable(filtered);
+  const fullTbl = document.getElementById('full-activity-table');
+  if (fullTbl) fullTbl.innerHTML = renderTable(filtered);
 
   // Notifications
-  document.getElementById('notif-list').innerHTML = state.notifications.length === 0
-    ? `<div style="padding:18px 4px; color:var(--ink-secondary); font-size:13.5px;">Belum ada pemberitahuan.</div>`
-    : state.notifications.map(n => `
-    <div class="list-row">
-      <div class="row-time">${n.time}</div>
-      <div>
-        <div class="row-title">${n.unread ? '● ' : ''}${n.title}</div>
-        <div class="row-sub">${n.detail}</div>
+  const notifList = document.getElementById('notif-list');
+  if (notifList) {
+    notifList.innerHTML = state.notifications.length === 0
+      ? `<div style="padding:18px 4px; color:var(--ink-secondary); font-size:13.5px;">Belum ada pemberitahuan baru.</div>`
+      : state.notifications.map(n => `
+      <div class="list-row">
+        <div class="row-time">${n.time}</div>
+        <div>
+          <div class="row-title">${n.unread ? '● ' : ''}${n.title}</div>
+          <div class="row-sub">${n.detail}</div>
+        </div>
+        <span class="pill ${n.level}">${n.label}</span>
       </div>
-      <span class="pill ${n.level}">${n.label}</span>
-    </div>
-  `).join('');
-
-  // Authorize Page banner
-  document.getElementById('auth-detail-banner').textContent =
-    state.alarmActive || state.alarmMuted ? 'Reset alarm sebelum memulai sesi pengambilan baru.' :
-    isAuthOn ? `Izin aktif (${state.authRemaining} detik). Klik tombol Izinkan Pengambilan Paket lagi untuk membatalkan.` :
-    !state.packagePresent ? 'Belum ada paket. Otorisasi tersedia setelah paket terdeteksi.' :
-    `Aktifkan izin sebelum mengambil paket (durasi terpilih: ${state.selectedDuration} detik).`;
-
-  // Settings / Telemetri Page
-  const sc = document.getElementById('set-conn-pill');
-  sc.className = `pill ${isConn ? 'pill-safe' : 'pill-warn'}`;
-  sc.textContent = isConn ? 'Terhubung' : 'Belum Terhubung';
-  if (!window.__ppBridgeManaged) {
-    document.getElementById('set-wifi').textContent = isConn ? 'Mode Simulasi Web (Aktif)' : 'Belum Terhubung (Jalankan start_paketproof.bat)';
-    document.getElementById('set-mqtt').textContent = 'api.arilo.id (deepseek-v4.1-flash)';
+    `).join('');
   }
-  document.getElementById('set-dist').textContent = isConn ? distText : '-- cm (ESP32 belum terhubung)';
-  document.getElementById('set-prot').textContent = prot;
-  document.getElementById('set-buzzer').textContent = !isConn ? 'Nonaktif (Belum terhubung)' : state.alarmActive ? 'ACTIVE / ALARM (Berbunyi)' : state.alarmMuted ? `OFF (Senyap ${state.muteRemaining}s)` : 'OFF (Siaga)';
-  document.getElementById('set-state').textContent = isConn ? state.systemState : 'DISCONNECTED';
-  document.getElementById('test-buzzer-btn').disabled = false;
+
+  // Optional Authorize Page banner
+  const authBanner = document.getElementById('auth-detail-banner');
+  if (authBanner) {
+    authBanner.textContent =
+      state.alarmActive || state.alarmMuted ? 'Tekan Reset dulu sebelum memulai pengambilan baru.' :
+      isAuthOn ? `Izin aktif (${state.authRemaining} detik). Tekan tombol lagi untuk membatalkan.` :
+      !state.packagePresent ? 'Belum ada paket di dalam kotak.' :
+      `Tekan tombol di bawah sebelum mengambil paket (${state.selectedDuration} detik).`;
+  }
+
+  // Settings Page
+  const sc = document.getElementById('set-conn-pill');
+  if (sc) {
+    sc.className = `pill ${isConn ? 'pill-safe' : 'pill-warn'}`;
+    sc.textContent = isConn ? 'Terhubung' : 'Belum Terhubung';
+  }
+  const sw = document.getElementById('set-wifi');
+  if (sw && !window.__ppBridgeManaged) {
+    sw.textContent = isConn ? 'Mode Simulasi Web' : 'Menunggu Wi-Fi atau kabel USB';
+  }
+  const sd = document.getElementById('set-dist');
+  if (sd) sd.textContent = isConn ? distText : '-- cm';
+  const sp = document.getElementById('set-prot');
+  if (sp) sp.textContent = prot;
+  const sb = document.getElementById('set-buzzer');
+  if (sb) {
+    sb.textContent = !isConn ? 'Belum terhubung' :
+      state.alarmActive ? 'Sedang Berbunyi' :
+      state.alarmMuted ? `Diam sementara (${state.muteRemaining} dtk)` : 'Diam (Siaga)';
+  }
+  const ss = document.getElementById('set-state');
+  if (ss) ss.textContent = isConn ? prot : 'Belum Terhubung';
+  const tb = document.getElementById('test-buzzer-btn');
+  if (tb) tb.disabled = false;
 
   renderAlertAndStepper();
 
@@ -749,24 +789,25 @@ function render() {
   }
 }
 
-// Otorisasi Toggle (ON -> cancel, OFF -> modal -> PENDING -> ACK -> AUTHORIZED)
+// Izin Ambil Toggle
 function handleAuthToggle() {
   if (state.authStatus === 'AUTHORIZED') {
     stopAuthTimer();
     state.authStatus = 'IDLE';
     if (state.packagePresent) state.systemState = 'PROTECTION_MODE';
-    addLog('Otorisasi Dibatalkan', 'Perlindungan diaktifkan kembali.', 'Dibatalkan', 'auth', 'pill-warn');
-    showToast('Izin pengambilan dibatalkan.');
+    addLog('Izin Dibatalkan', 'Penjagaan kotak kembali aktif.', 'Dibatalkan', 'auth', 'pill-warn');
+    showToast('Izin ambil paket dibatalkan.');
     render();
     return;
   }
   if (!state.packagePresent || state.alarmActive || state.alarmMuted) {
-    showToast('Otorisasi hanya tersedia saat paket terdeteksi dan alarm nonaktif.');
+    showToast('Izin ambil hanya aktif saat ada paket dan alarm tidak berbunyi.');
     return;
   }
-  document.getElementById('modal-desc').textContent =
-    `Izin akan aktif selama ${state.selectedDuration} detik setelah ESP32 menerima command dan membalas ACK ACCEPTED.`;
-  document.getElementById('confirm-modal').classList.add('open');
+  const md = document.getElementById('modal-desc');
+  if (md) md.textContent = `Masukkan 4 angka PIN agar alarm diam selama ${state.selectedDuration} detik saat Anda mengambil paket.`;
+  const cm = document.getElementById('confirm-modal');
+  if (cm) cm.classList.add('open');
 }
 
 function requestAuthorization() {
@@ -778,17 +819,17 @@ function requestAuthorization() {
   setTimeout(() => {
     if (!state.online || !state.packagePresent) {
       state.authStatus = 'FAILED';
-      addLog('Otorisasi Gagal', `Tidak ada balasan ACK untuk ${cmdId}.`, 'Gagal', 'alert', 'pill-danger');
-      showToast('Error Alert: Tidak ada balasan ACK dari ESP32.', 'error');
+      addLog('Izin Gagal', 'Kotak paket belum merespons.', 'Gagal', 'alert', 'pill-danger');
+      showToast('Kotak belum merespons. Pastikan alat sudah terhubung.', 'error');
       render();
       return;
     }
     state.authStatus = 'AUTHORIZED';
     state.systemState = 'AUTHORIZED_PICKUP';
     state.authRemaining = state.selectedDuration;
-    addLog('Otorisasi Diberikan', `Buzzer senyap ${state.selectedDuration} detik (${cmdId}).`, 'Diizinkan', 'auth', 'pill-safe');
-    addNotif('Otorisasi Diberikan', `Ambil paket dalam ${state.selectedDuration} detik (${cmdId}).`, 'pill-safe', 'Izin');
-    showToast(`Success Alert: ACK diterima! Izin aktif ${state.selectedDuration} detik.`, 'success');
+    addLog('Izin Ambil Aktif', `Alarm diam selama ${state.selectedDuration} detik.`, 'Diizinkan', 'auth', 'pill-safe');
+    addNotif('Izin Ambil Aktif', `Silakan ambil paket dalam ${state.selectedDuration} detik.`, 'pill-safe', 'Izin');
+    showToast(`Izin aktif selama ${state.selectedDuration} detik. Silakan ambil paket.`, 'success');
     render();
 
     stopAuthTimer();
@@ -799,8 +840,8 @@ function requestAuthorization() {
         stopAuthTimer();
         state.authStatus = 'IDLE';
         if (state.packagePresent) state.systemState = 'PROTECTION_MODE';
-        addLog('Izin Berakhir Otomatis', 'Perlindungan kembali aktif di ESP32.', 'Terlindungi', 'auth', 'pill-info');
-        showToast('Durasi izin berakhir. Perlindungan kembali aktif.');
+        addLog('Waktu Izin Habis', 'Penjagaan kotak aktif kembali.', 'Dijaga', 'auth', 'pill-info');
+        showToast('Waktu izin habis. Penjagaan aktif kembali.');
       }
       render();
     }, 1000);
@@ -814,8 +855,8 @@ function toggleMuteAlarm() {
     state.alarmMuted = true;
     state.systemState = 'ALARM_MUTED';
     state.muteRemaining = 60;
-    addLog('Alarm Dibisukan', 'Mode senyap 60 detik. Peringatan tetap aktif.', 'Senyap 60s', 'alert', 'pill-warn');
-    showToast('Alarm dibisukan sementara selama 60 detik.');
+    addLog('Alarm Didiamkan', 'Alarm diam selama 60 detik.', 'Diam', 'alert', 'pill-warn');
+    showToast('Alarm didiamkan sementara selama 60 detik.');
     render();
 
     stopMuteTimer();
@@ -828,8 +869,8 @@ function toggleMuteAlarm() {
           state.alarmMuted = false;
           state.alarmActive = true;
           state.systemState = 'ALARM_TRIGGERED';
-          addLog('Mode Senyap Berakhir', 'Buzzer aktif kembali otomatis setelah 60 detik.', 'Alarm', 'alert', 'pill-danger');
-          showToast('Mode senyap 60 detik berakhir. Buzzer berbunyi kembali!');
+          addLog('Alarm Bunyi Lagi', 'Waktu diam 60 detik sudah habis.', 'Alarm', 'alert', 'pill-danger');
+          showToast('Waktu diam habis. Alarm berbunyi kembali.');
         }
       }
       render();
@@ -839,8 +880,8 @@ function toggleMuteAlarm() {
     state.alarmMuted = false;
     state.alarmActive = true;
     state.systemState = 'ALARM_TRIGGERED';
-    addLog('Buzzer Diaktifkan Kembali', 'Pemilik membatalkan mode senyap.', 'Alarm', 'alert', 'pill-danger');
-    showToast('Buzzer diaktifkan kembali.');
+    addLog('Alarm Dinyalakan', 'Alarm diaktifkan kembali.', 'Alarm', 'alert', 'pill-danger');
+    showToast('Alarm dinyalakan kembali.');
     render();
   }
 }
@@ -852,12 +893,12 @@ function resetAlarm() {
   state.alarmMuted = false;
   state.authStatus = 'IDLE';
   state.systemState = state.packagePresent ? 'PROTECTION_MODE' : 'STANDBY';
-  addLog('Reset Alarm / Standby', 'Sistem kembali ke kondisi normal. Riwayat tetap tersimpan.', 'Siaga', 'auth', 'pill-info');
-  showToast('Sistem direset ke mode siaga.');
+  addLog('Kotak Direset', 'Alarm berhenti dan kotak kembali siaga.', 'Siaga', 'auth', 'pill-info');
+  showToast('Kotak kembali ke mode siaga.');
   render();
 }
 
-// Device Simulations
+// Simulasi Uji Coba
 function simulateArrive() {
   alertDismissed = false;
   state.online = true;
@@ -871,10 +912,10 @@ function simulateArrive() {
   state.alarmMuted = false;
   state.authStatus = 'IDLE';
   state.systemState = 'PROTECTION_MODE';
-  captureOv7670Snapshot('Otomatis saat paket tiba (Cloud AI: PAKET)');
-  addLog('Paket Tiba (PROTECTED)', 'HC-SR04 deteksi 18.5 cm & Cloud Vision AI verifikasi paket (96%).', 'Terlindungi', 'detect', 'pill-parcel');
-  addNotif('Paket Terdeteksi', 'Cloud Vision AI verifikasi paket sah. Mode PROTECTED aktif.', 'pill-parcel', 'Terlindungi');
-  showToast('Info Alert: Paket tiba (18.5 cm). Cloud AI konfirmasi PAKET -> PROTECTED.', 'info');
+  captureOv7670Snapshot('Otomatis saat paket tiba');
+  addLog('Paket Tiba', 'Sensor mendeteksi paket (18.5 cm) dan kamera memotret bukti.', 'Dijaga', 'detect', 'pill-parcel');
+  addNotif('Ada Paket Baru', 'Paket sudah masuk dan sedang dijaga.', 'pill-parcel', 'Dijaga');
+  showToast('Simulasi: paket tiba di kotak dan langsung dijaga.', 'info');
   render();
 }
 
@@ -891,10 +932,10 @@ function simulateForeignObject() {
   state.alarmMuted = false;
   state.authStatus = 'IDLE';
   state.systemState = 'STANDBY';
-  captureOv7670Snapshot('Otomatis: Objek Asing / Bukan Paket (91%)');
-  addLog('Objek Asing (REJECTED_WAIT)', 'HC-SR04 deteksi 24.0 cm, Cloud Vision AI mendeteksi bukan paket (diabaikan).', 'Diabaikan', 'detect', 'pill-warn');
-  addNotif('Objek Asing Terdeteksi', 'Bukan paket (91%). Mode REJECTED_WAIT mencegah alarm palsu.', 'pill-warn', 'Bukan Paket');
-  showToast('Info Alert: Cloud AI mendeteksi Objek Asing (91%). REJECTED_WAIT (anti false alarm).', 'info');
+  captureOv7670Snapshot('Benda biasa (bukan paket)');
+  addLog('Bukan Paket', 'Kamera mendeteksi benda biasa, jadi alarm tidak dinyalakan.', 'Diabaikan', 'detect', 'pill-warn');
+  addNotif('Benda Biasa di Kotak', 'Bukan paket, jadi penjagaan tidak dinyalakan.', 'pill-warn', 'Diabaikan');
+  showToast('Simulasi: terdeteksi benda biasa (bukan paket).', 'info');
   render();
 }
 
@@ -904,32 +945,32 @@ function simulatePickup() {
     state.foreignObject = false;
     state.distanceCm = 45.0;
     state.systemState = 'STANDBY';
-    addLog('Objek Asing Diangkat', 'Benda non-paket dikeluarkan dari box tanpa alarm.', 'Siaga', 'detect', 'pill-info');
-    showToast('Info Alert: Objek asing dikeluarkan. Box kosong (45.0 cm).', 'info');
+    addLog('Benda Diambil', 'Benda biasa sudah keluar dari kotak.', 'Siaga', 'detect', 'pill-info');
+    showToast('Kotak kembali kosong.', 'info');
     render();
     return;
   }
-  if (!state.packagePresent) { showToast('Info Alert: Belum ada paket di kotak.', 'info'); return; }
+  if (!state.packagePresent) { showToast('Belum ada paket di dalam kotak.', 'info'); return; }
   state.packagePresent = false;
   state.distanceCm = 45.0;
   if (state.authStatus === 'AUTHORIZED') {
     stopAuthTimer();
     state.authStatus = 'IDLE';
     state.systemState = 'STANDBY';
-    captureOv7670Snapshot('Otomatis setelah pengambilan sah');
-    addLog('Pengambilan Terotorisasi', `Paket diambil sah dalam jendela ${state.lastCommandId}.`, 'Aman', 'auth', 'pill-safe');
-    addNotif('Paket Diambil dengan Izin', 'Buzzer tetap senyap dan sistem kembali siaga.', 'pill-safe', 'Aman');
-    showToast('Success Alert: Paket diambil secara sah. Sistem kembali siaga.', 'success');
+    captureOv7670Snapshot('Setelah paket diambil dengan izin');
+    addLog('Paket Diambil', 'Paket diambil dengan izin pemilik.', 'Aman', 'auth', 'pill-safe');
+    addNotif('Paket Sudah Diambil', 'Pengambilan aman, alarm tetap diam.', 'pill-safe', 'Aman');
+    showToast('Paket berhasil diambil dengan aman.', 'success');
   } else {
     stopMuteTimer();
     state.alarmActive = true;
     state.alarmMuted = false;
     state.systemState = 'ALARM_TRIGGERED';
     playBuzzerSound(2400, 700, 2);
-    captureOv7670Snapshot('Otomatis saat alarm aktif (bukti)');
-    addLog('Paket Dipindahkan Tanpa Izin', 'Tidak ada izin aktif. Buzzer menyala & OV7670 memotret bukti.', 'Alarm', 'alert', 'pill-danger');
-    addNotif('PERINGATAN: Paket Dipindahkan Tanpa Izin!', 'Buzzer aktif lokal di ESP32 & OV7670 menyimpan foto bukti.', 'pill-danger', 'Alarm');
-    showToast('Error Alert: Paket dipindahkan tanpa izin! Buzzer aktif & foto bukti diambil.', 'error');
+    captureOv7670Snapshot('Foto bukti saat alarm bunyi');
+    addLog('Diambil Tanpa Izin', 'Alarm berbunyi dan kamera menyimpan foto bukti.', 'Alarm', 'alert', 'pill-danger');
+    addNotif('Paket Diambil Tanpa Izin!', 'Alarm kotak berbunyi dan foto bukti sudah disimpan.', 'pill-danger', 'Alarm');
+    showToast('Peringatan: paket diambil tanpa izin! Alarm berbunyi.', 'error');
   }
   render();
 }
@@ -937,12 +978,12 @@ function simulatePickup() {
 function toggleOffline() {
   state.online = !state.online;
   if (!state.online) {
-    addLog('Koneksi Terputus', 'Perangkat luring. Alarm lokal tetap berjalan.', 'Luring', 'alert', 'pill-danger');
-    addNotif('Perangkat Luring', 'Wi-Fi/MQTT terputus. Alarm lokal ESP32 tetap aktif.', 'pill-danger', 'Luring');
-    showToast('Simulasi: perangkat luring.');
+    addLog('Koneksi Putus', 'Koneksi terputus. Alarm di kotak tetap bekerja.', 'Terputus', 'alert', 'pill-danger');
+    addNotif('Koneksi Alat Terputus', 'Cek listrik atau Wi-Fi kotak paket.', 'pill-danger', 'Terputus');
+    showToast('Simulasi: koneksi alat terputus.');
   } else {
-    addLog('Perangkat Terhubung', 'Koneksi sensor dan MQTT kembali stabil.', 'Daring', 'auth', 'pill-safe');
-    showToast('Simulasi: perangkat kembali daring.');
+    addLog('Alat Terhubung', 'Kotak paket terhubung kembali.', 'Aktif', 'auth', 'pill-safe');
+    showToast('Simulasi: alat terhubung kembali.');
   }
   render();
 }
@@ -1001,53 +1042,61 @@ document.querySelectorAll('[data-cam]').forEach(btn => {
   });
 });
 
-document.getElementById('btn-xray').addEventListener('click', (e) => {
-  if (!twin) return;
-  const isXray = twin.toggleXray();
-  e.target.textContent = isXray ? 'Tutup Casing' : 'Lihat Isi';
-  e.target.classList.toggle('active', isXray);
-});
+const btnXray = document.getElementById('btn-xray');
+if (btnXray) {
+  btnXray.addEventListener('click', (e) => {
+    if (!twin) return;
+    const isXray = twin.toggleXray();
+    e.target.textContent = isXray ? 'Tutup Casing' : 'Lihat Isi';
+    e.target.classList.toggle('active', isXray);
+  });
+}
 
-document.getElementById('btn-zoom-in').addEventListener('click', () => {
-  if (twin) twin.zoomIn();
-});
-document.getElementById('btn-zoom-out').addEventListener('click', () => {
-  if (twin) twin.zoomOut();
-});
+const btnZoomIn = document.getElementById('btn-zoom-in');
+if (btnZoomIn) btnZoomIn.addEventListener('click', () => { if (twin) twin.zoomIn(); });
+const btnZoomOut = document.getElementById('btn-zoom-out');
+if (btnZoomOut) btnZoomOut.addEventListener('click', () => { if (twin) twin.zoomOut(); });
+
 function setTwinExpanded(expanded) {
   twinExpanded = expanded;
   const wrap = document.getElementById('twin-wrap');
   const btn = document.getElementById('btn-expand-3d');
-  wrap.classList.toggle('twin-expanded', twinExpanded);
-  btn.textContent = twinExpanded ? 'Kecilkan 3D' : 'Perbesar 3D';
-  btn.classList.toggle('active', twinExpanded);
+  if (wrap) wrap.classList.toggle('twin-expanded', twinExpanded);
+  if (btn) {
+    btn.textContent = twinExpanded ? 'Kecilkan' : 'Layar Penuh';
+    btn.classList.toggle('active', twinExpanded);
+  }
   requestAnimationFrame(() => { if (twin) twin.resize(); });
   setTimeout(() => { if (twin) twin.resize(); }, 80);
 }
 
-document.getElementById('btn-expand-3d').addEventListener('click', () => {
-  setTwinExpanded(!twinExpanded);
-});
+const btnExpand3d = document.getElementById('btn-expand-3d');
+if (btnExpand3d) btnExpand3d.addEventListener('click', () => setTwinExpanded(!twinExpanded));
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && twinExpanded) setTwinExpanded(false);
 });
 
-document.getElementById('btn-snap-cam').addEventListener('click', () => {
-  captureOv7670Snapshot('Manual oleh pemilik');
-  addLog('Foto OV7670 Diambil', `Snapshot manual QQVGA 160x120 BMP: ${state.packagePresent ? 'Paket terkonfirmasi' : 'Kotak kosong'}.`, 'Kamera', 'detect', 'pill-info');
-  showToast('Info Alert: Snapshot manual OV7670 (160x120 BMP) berhasil diambil.', 'info');
-  render();
-});
+const btnSnapCam = document.getElementById('btn-snap-cam');
+if (btnSnapCam) {
+  btnSnapCam.addEventListener('click', () => {
+    captureOv7670Snapshot('Diambil manual');
+    addLog('Foto Diambil', state.packagePresent ? 'Foto kotak diambil (ada paket).' : 'Foto kotak diambil (kosong).', 'Kamera', 'detect', 'pill-info');
+    showToast('Permintaan foto dikirim ke kamera kotak.', 'info');
+    render();
+  });
+}
 
-// (Navigation bindings handled via delegated listener above)
-
-document.getElementById('hero-primary-btn').addEventListener('click', () => {
-  if (state.alarmActive || state.alarmMuted) resetAlarm();
-  else if (!state.packagePresent) simulateArrive();
-  else handleAuthToggle();
-});
-document.getElementById('hero-mute-btn').addEventListener('click', toggleMuteAlarm);
+const heroPrimaryBtn = document.getElementById('hero-primary-btn');
+if (heroPrimaryBtn) {
+  heroPrimaryBtn.addEventListener('click', () => {
+    if (state.alarmActive || state.alarmMuted) resetAlarm();
+    else if (!state.packagePresent) simulateArrive();
+    else handleAuthToggle();
+  });
+}
+const heroMuteBtn = document.getElementById('hero-mute-btn');
+if (heroMuteBtn) heroMuteBtn.addEventListener('click', toggleMuteAlarm);
 
 document.querySelectorAll('.dur-btn').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -1057,32 +1106,44 @@ document.querySelectorAll('.dur-btn').forEach(btn => {
 });
 
 const modal = document.getElementById('confirm-modal');
-document.getElementById('quick-auth-btn').addEventListener('click', handleAuthToggle);
-document.getElementById('page-auth-btn').addEventListener('click', handleAuthToggle);
-document.getElementById('modal-cancel').addEventListener('click', () => modal.classList.remove('open'));
-document.getElementById('modal-confirm').addEventListener('click', () => {
-  const pin = ['pin-1','pin-2','pin-3','pin-4'].map(id => document.getElementById(id).value).join('');
-  const expectedPin = window.__ppUserPin || '1234';
-  if (pin.length !== 4 || !/^\d{4}$/.test(pin) || pin !== expectedPin) {
-    showToast(`PIN belum cocok. Masukkan 4 angka PIN akun Anda (${expectedPin === '1234' ? 'demo: 1234' : 'sesuai profil'}).`, 'error');
-    return;
-  }
-  alertDismissed = false;
-  modal.classList.remove('open');
-  requestAuthorization();
-});
+const quickAuthBtn = document.getElementById('quick-auth-btn');
+if (quickAuthBtn) quickAuthBtn.addEventListener('click', handleAuthToggle);
+const pageAuthBtn = document.getElementById('page-auth-btn');
+if (pageAuthBtn) pageAuthBtn.addEventListener('click', handleAuthToggle);
+const modalCancel = document.getElementById('modal-cancel');
+if (modalCancel && modal) modalCancel.addEventListener('click', () => modal.classList.remove('open'));
+const modalConfirm = document.getElementById('modal-confirm');
+if (modalConfirm && modal) {
+  modalConfirm.addEventListener('click', () => {
+    const pin = ['pin-1','pin-2','pin-3','pin-4'].map(id => document.getElementById(id).value).join('');
+    const expectedPin = window.__ppUserPin || '1234';
+    if (pin.length !== 4 || !/^\d{4}$/.test(pin) || pin !== expectedPin) {
+      showToast(`PIN belum cocok. Masukkan 4 angka PIN akun Anda (${expectedPin === '1234' ? 'demo: 1234' : 'sesuai profil'}).`, 'error');
+      return;
+    }
+    alertDismissed = false;
+    modal.classList.remove('open');
+    requestAuthorization();
+  });
+}
 
-document.getElementById('pixel-dismiss-btn').addEventListener('click', () => {
-  alertDismissed = true;
-  document.getElementById('pixel-status-card').style.display = 'none';
-});
-document.getElementById('toast-close').addEventListener('click', () => {
-  document.getElementById('toast').classList.remove('show');
-});
+const pixelDismiss = document.getElementById('pixel-dismiss-btn');
+if (pixelDismiss) {
+  pixelDismiss.addEventListener('click', () => {
+    alertDismissed = true;
+    const psc = document.getElementById('pixel-status-card');
+    if (psc) psc.style.display = 'none';
+  });
+}
+const toastClose = document.getElementById('toast-close');
+if (toastClose) toastClose.addEventListener('click', () => document.getElementById('toast').classList.remove('show'));
 
-document.getElementById('ctrl-reset-btn').addEventListener('click', resetAlarm);
-document.getElementById('ctrl-mute-btn').addEventListener('click', toggleMuteAlarm);
-document.getElementById('reset-alarm-btn').addEventListener('click', resetAlarm);
+const ctrlReset = document.getElementById('ctrl-reset-btn');
+if (ctrlReset) ctrlReset.addEventListener('click', resetAlarm);
+const ctrlMute = document.getElementById('ctrl-mute-btn');
+if (ctrlMute) ctrlMute.addEventListener('click', toggleMuteAlarm);
+const resetAlarmBtn = document.getElementById('reset-alarm-btn');
+if (resetAlarmBtn) resetAlarmBtn.addEventListener('click', resetAlarm);
 
 document.querySelectorAll('#activity-filters .chip').forEach(ch => {
   ch.addEventListener('click', () => {
@@ -1182,7 +1243,8 @@ document.querySelectorAll('#size-group .size-pill').forEach(btn => {
   });
 });
 
-document.getElementById('pkg-auth-btn').addEventListener('click', handleAuthToggle);
+const pkgAuthBtn = document.getElementById('pkg-auth-btn');
+if (pkgAuthBtn) pkgAuthBtn.addEventListener('click', handleAuthToggle);
 
 const drawer = document.getElementById('profile-drawer');
 document.getElementById('open-drawer-btn').addEventListener('click', () => drawer.classList.add('open'));

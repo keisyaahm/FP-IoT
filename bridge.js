@@ -402,33 +402,22 @@
     if (isCloudMode) {
       if (setWifi && !backendAvailable) {
         setWifi.textContent = cloudEspOnline
-          ? 'Cloud Direct (Vercel + Neon Aktif)'
-          : 'Cloud Direct Siap (Menunggu ESP32 Wi-Fi)';
-      }
-      if (sbSum) {
-        sbSum.textContent = cloudEspOnline
-          ? 'ESP32 Wi-Fi Direct terhubung · Cloud AI aktif'
-          : 'Mode Cloud Direct siap · Nyalakan ESP32 Wi-Fi';
+          ? 'Terhubung lewat Wi-Fi'
+          : 'Menunggu alat tersambung ke Wi-Fi';
       }
       if (serInfo && !backendAvailable) {
-        const rssiNote = (typeof data.rssi === 'number') ? ` · ${data.rssi} dBm` : '';
         serInfo.textContent = cloudEspOnline
-          ? `Wi-Fi Direct (${data.ip_addr || 'ESP32'}${rssiNote})`
-          : 'Menunggu Wi-Fi ESP32 (atau USB Serial)';
+          ? `Wi-Fi (${data.ip_addr || 'Aktif'})`
+          : 'Belum terhubung';
       }
       if (pillTxt && !backendAvailable) {
-        pillTxt.textContent = cloudEspOnline ? 'ESP32 Wi-Fi Direct · Cloud AI' : 'Menunggu ESP32 Wi-Fi';
+        pillTxt.textContent = cloudEspOnline ? 'Terhubung (Wi-Fi)' : 'Belum Terhubung';
       }
     } else {
-      if (sbSum) {
-        sbSum.textContent = serialConnected
-          ? `ESP32 ${data.port} terhubung · Cloud AI aktif`
-          : 'Server laptop aktif · Colok USB ESP32 untuk live';
-      }
-      if (btnConn) btnConn.textContent = serialConnected ? 'Putus ESP32' : 'Hubungkan ESP32';
-      if (serInfo) serInfo.textContent = serialConnected ? `${data.port} @ ${data.baud} baud (Terhubung)` : 'Belum terhubung (USB Serial 460800)';
+      if (btnConn) btnConn.textContent = serialConnected ? 'Putuskan' : 'Hubungkan';
+      if (serInfo) serInfo.textContent = serialConnected ? `${data.port} (Terhubung)` : 'Belum terhubung';
       if (pillTxt && backendAvailable) {
-        pillTxt.textContent = serialConnected ? `ESP32 ${data.port} · Cloud AI` : 'Alat Belum Terhubung';
+        pillTxt.textContent = serialConnected ? 'Terhubung (USB)' : 'Belum Terhubung';
       }
     }
 
@@ -463,15 +452,14 @@
     if (setAi && ai.model) setAi.textContent = `api.arilo.id (${ai.model})`;
     if (reasonEl && ai.reason) {
       if (ai.analyzing) {
-        reasonEl.textContent = `Menganalisis AI...: ${ai.reason || 'Menunggu hasil Arilo Vision AI...'}`;
+        reasonEl.textContent = 'Sedang mengecek isi foto...';
       } else {
         const pct = ai.confidence ? ` (${Math.round(ai.confidence * 100)}%)` : '';
-        const lat = ai.latency_ms ? ` · ${ai.latency_ms} ms` : '';
-        reasonEl.textContent = `${ai.label || 'AI'}${pct}: ${ai.reason}${lat}`;
+        reasonEl.textContent = `${ai.label || 'Hasil cek'}${pct}: ${ai.reason}`;
       }
     }
     const samples = data.training_samples || 0;
-    if (trEl) trEl.textContent = `Koreksi pemilik tersimpan: ${samples} contoh`;
+    if (trEl) trEl.textContent = `${samples} koreksi tersimpan`;
     if (setTr) setTr.textContent = `${samples} contoh`;
 
     const es = data.esp_state || 'STANDBY';
@@ -634,7 +622,7 @@
     const n = loadLocalMemory().length;
     const tc = document.getElementById('ai-train-count');
     const st = document.getElementById('set-train-samples');
-    if (tc) tc.textContent = `Koreksi pemilik tersimpan: ${n} contoh`;
+    if (tc) tc.textContent = `${n} koreksi tersimpan`;
     if (st) st.textContent = `${n} contoh`;
   }
 
@@ -776,7 +764,7 @@
           const st = document.getElementById('set-train-samples');
           if (tc) tc.textContent = `Koreksi pemilik tersimpan (Neon): ${j.training_samples} contoh`;
           if (st) st.textContent = `${j.training_samples} contoh (Neon)`;
-          if (typeof showToast === 'function') showToast(`Koreksi AI tersimpan (${j.training_samples} contoh) & dikirim ke ESP32.`, 'success');
+          if (typeof showToast === 'function') showToast('Koreksi tersimpan.', 'success');
           pollCloudEspStatus();
           return;
         }
