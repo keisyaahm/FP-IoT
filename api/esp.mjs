@@ -426,6 +426,29 @@ export function rotateRgb(rgb, w, h, deg) {
   return { rgb: out, width: newW, height: newH };
 }
 
+export function downscaleHalfRgb(rgb, w, h) {
+  const outW = Math.max(1, w >> 1);
+  const outH = Math.max(1, h >> 1);
+  const out = new Uint8Array(outW * outH * 3);
+  for (let y = 0; y < outH; y++) {
+    const sy0 = y * 2;
+    const sy1 = Math.min(h - 1, sy0 + 1);
+    for (let x = 0; x < outW; x++) {
+      const sx0 = x * 2;
+      const sx1 = Math.min(w - 1, sx0 + 1);
+      const p00 = (sy0 * w + sx0) * 3;
+      const p10 = (sy0 * w + sx1) * 3;
+      const p01 = (sy1 * w + sx0) * 3;
+      const p11 = (sy1 * w + sx1) * 3;
+      const d = (y * outW + x) * 3;
+      out[d] = (rgb[p00] + rgb[p10] + rgb[p01] + rgb[p11]) >> 2;
+      out[d + 1] = (rgb[p00 + 1] + rgb[p10 + 1] + rgb[p01 + 1] + rgb[p11 + 1]) >> 2;
+      out[d + 2] = (rgb[p00 + 2] + rgb[p10 + 2] + rgb[p01 + 2] + rgb[p11 + 2]) >> 2;
+    }
+  }
+  return { rgb: out, width: outW, height: outH };
+}
+
 export function upscale2xRgb(rgb, w, h) {
   const outW = w * 2;
   const outH = h * 2;
@@ -670,69 +693,80 @@ async function runCloudVlm(dataUrl, memoryItems, sensorCtx = null) {
   }
 
   const prompt =
-    "Pemeriksa foto kamera OV7670 di kotak paket rumah. Nilai secara JUJUR dan OBJEKTIF apa yang benar-benar terlihat di foto.\n" +
-    "- is_package = true HANYA jika terlihat jelas wujud paket/kiriman (kotak kardus, bungkus polymailer/plastik paket, bubble wrap, amplop paket, kantong/kotak makanan).\n" +
-    "- is_package = false jika yang terlihat adalah area gelap/hitam polos, lantai/meja kosong, pantulan cahaya, dinding, tangan/orang, botol, HP, atau benda bukan paket." +
+    "Pemeriksa foto kamera kotak paket rumah. Nilai JUJUR dan OBJEKTIF.\n" +
+    "- is_package = true HANYA jika terlihat jelas wujud paket/kiriman (kardus, polymailer, bubble wrap, amplop, kantong/kotak makanan).\n" +
+    "- is_package = false jika terlihat area gelap/hitam polos, lantai/meja kosong, pantulan cahaya, dinding, tangan/orang, botol, HP, atau bukan paket." +
     lessonsBlock +
-    '\nBalas HANYA JSON 1 baris valid dengan key is_package (boolean), confidence (0..1), label (string singkat), reason (1 kalimat singkat bahasa Indonesia).';
+    '\nBalas HANYA JSON 1 baris valid dengan key is_package (bool), confidence (0..1), label (2-3 kata), reason (maks 10 kata bahasa Indonesia).';
 
-  const models = Array.from(new Set([primary, "deepseek-v4.1-flash", "deepseek-flash"]));
+  const models = Array.from(new Set([primary, "deepseek-v4.1-flash", "deepseek-flash"])).slice(0, 2);
   const t0 = Date.now();
-  let lastErr = "";
-
-  for (const model of models) {
-    try {
-      const resp = await fetch(`${baseUrl}/chat/completions`, {
-        method: "POST",
-        signal: AbortSignal.timeout(9000),
-        headers: {
-          "Authorization": `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0.0,
-          max_tokens: 700,
-          messages: [
-            {
-              role: "user",
-              content: [
-                { type: "text", text: prompt },
-                { type: "image_url", image_url: { url: dataUrl } },
-              ],
-            },
-          ],
-        }),
-      });
-      const latencyMs = Date.now() - t0;
-      if (!resp.ok) {
-        lastErr = `${model}: HTTP ${resp.status}`;
-        continue;
-      }
-      const body = await resp.json();
-      const choice = body?.choices?.[0];
-      let content = choice?.message?.content;
-      if (Array.isArray(content)) {
-        content = content.map((p) => (p && typeof p === "object" ? p.text || "" : "")).join("");
-      }
-      if (!String(content || "").trim() && choice?.finish_reason === "length") {
-        lastErr = `${model}: finish_reason=length`;
-        continue;
-      }
-      const parsed = extractAiJson(String(content || ""));
-
-      return {
-        ok: true,
-        is_package: parsed.is_package,
-        confidence: parsed.confidence,
-        label: parsed.label,
-        reason: parsed.reason,
-        model,
-        latency_ms: latencyMs,
-      };
-    } catch (err) {
-      lastErr = `${model}: ${err?.message || err}`;
+  const controllers = models.map(() => new AbortController());
+  const hardTimeout = setTimeout(() => {
+    for (const c of controllers) {
+      try { c.abort(); } catch (_) {}
     }
+  }, 5800);
+
+  const callOne = async (model, idx) => {
+    const resp = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      signal: controllers[idx].signal,
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.0,
+        max_tokens: 180,
+        thinking: { type: "disabled" },
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: prompt },
+              { type: "image_url", image_url: { url: dataUrl } },
+            ],
+          },
+        ],
+      }),
+    });
+    if (!resp.ok) throw new Error(`${model}: HTTP ${resp.status}`);
+    const body = await resp.json();
+    const choice = body?.choices?.[0];
+    let content = choice?.message?.content;
+    if (Array.isArray(content)) {
+      content = content.map((p) => (p && typeof p === "object" ? p.text || "" : "")).join("");
+    }
+    if (!String(content || "").trim()) {
+      throw new Error(`${model}: empty (${choice?.finish_reason || "none"})`);
+    }
+    const parsed = extractAiJson(String(content));
+    return {
+      ok: true,
+      is_package: parsed.is_package,
+      confidence: parsed.confidence,
+      label: parsed.label,
+      reason: parsed.reason,
+      model,
+      latency_ms: Date.now() - t0,
+    };
+  };
+
+  let lastErr = "";
+  try {
+    // Race both fast models simultaneously with thinking disabled (~1.0-1.5s latency!)
+    const winner = await Promise.any(models.map((m, idx) => callOne(m, idx)));
+    clearTimeout(hardTimeout);
+    for (const c of controllers) {
+      try { c.abort(); } catch (_) {}
+    }
+    return winner;
+  } catch (aggErr) {
+    clearTimeout(hardTimeout);
+    const errs = aggErr?.errors || [aggErr];
+    lastErr = errs.map((e) => String(e?.message || e)).join(" | ");
   }
 
   return {
@@ -919,7 +953,7 @@ export async function handleEspRequest(req, res, sql) {
         last_photo_trigger: dev.last_photo_trigger || "Menunggu snapshot OV7670",
         ai: {
           ok: dev.ai_ok !== false,
-          analyzing: dev.ai_is_package === null && String(dev.ai_label || "").startsWith("Menganalisis"),
+          analyzing: dev.ai_is_package === null && /^(Menganalisis|Sedang mengecek)/i.test(String(dev.ai_label || "")),
           is_package: dev.ai_is_package,
           confidence: Number(dev.ai_confidence || 0),
           label: dev.ai_label || "Menunggu foto",
@@ -1176,7 +1210,10 @@ export async function handleEspRequest(req, res, sql) {
     const prevGrid = String(dev?.cam_ref_grid || "");
     const visDiff = compareVisualGrid(currentGrid, prevGrid);
     const compactPngBuf = encodePngRgb(rotated.rgb, rotated.width, rotated.height);
-    const aiDataUrl = `data:image/png;base64,${compactPngBuf.toString("base64")}`;
+    const liveDataUrl = `data:image/png;base64,${compactPngBuf.toString("base64")}`;
+    const tinyAi = downscaleHalfRgb(rotated.rgb, rotated.width, rotated.height);
+    const tinyAiPng = encodePngRgb(tinyAi.rgb, tinyAi.width, tinyAi.height);
+    const aiDataUrl = `data:image/png;base64,${tinyAiPng.toString("base64")}`;
     const upscaled = upscale2xRgb(rotated.rgb, rotated.width, rotated.height);
     const pngBuf = encodePngRgb(upscaled.rgb, upscaled.width, upscaled.height);
     const dataUrl = `data:image/png;base64,${pngBuf.toString("base64")}`;
@@ -1194,7 +1231,7 @@ export async function handleEspRequest(req, res, sql) {
         await sql`
           UPDATE pp_esp_state
           SET repaired_pct = ${decoded.repairedPct},
-              live_photo_data = ${aiDataUrl},
+              live_photo_data = ${liveDataUrl},
               live_photo_time = ${timeStr},
               live_photo_seq = COALESCE(live_photo_seq, 0) + 1,
               updated_at = NOW()
@@ -1220,7 +1257,7 @@ export async function handleEspRequest(req, res, sql) {
           UPDATE pp_esp_state
           SET cloud_alarm_until = ${alarmUntil}, cloud_lock = FALSE, cloud_lock_dist = 0,
               cloud_last_shift_dist = 0, cloud_lock_source = '', cam_ref_grid = '',
-              esp_state = 'ALARM', live_photo_data = ${aiDataUrl}, live_photo_time = ${timeStr},
+              esp_state = 'ALARM', live_photo_data = ${liveDataUrl}, live_photo_time = ${timeStr},
               live_photo_seq = COALESCE(live_photo_seq, 0) + 1
           WHERE device_id = ${deviceId}
         `;
@@ -1247,7 +1284,7 @@ export async function handleEspRequest(req, res, sql) {
             device_id, repaired_pct, live_photo_data, live_photo_time, live_photo_seq,
             cam_ref_grid, updated_at
           ) VALUES (
-            ${deviceId}, ${decoded.repairedPct}, ${aiDataUrl}, ${timeStr}, 1,
+            ${deviceId}, ${decoded.repairedPct}, ${liveDataUrl}, ${timeStr}, 1,
             ${currentGrid}, NOW()
           )
           ON CONFLICT (device_id) DO UPDATE SET
@@ -1280,7 +1317,7 @@ export async function handleEspRequest(req, res, sql) {
           device_id, esp_state, repaired_pct, live_photo_data, live_photo_time, live_photo_seq,
           cam_ref_grid, cloud_lock, cloud_lock_source, updated_at
         ) VALUES (
-          ${deviceId}, 'STANDBY', ${decoded.repairedPct}, ${aiDataUrl}, ${timeStr}, 1,
+          ${deviceId}, 'STANDBY', ${decoded.repairedPct}, ${liveDataUrl}, ${timeStr}, 1,
           ${currentGrid}, FALSE, '', NOW()
         )
         ON CONFLICT (device_id) DO UPDATE SET
@@ -1367,107 +1404,104 @@ export async function handleEspRequest(req, res, sql) {
       });
     }
 
-    // Phase 1: Publish captured image immediately before calling Arilo VLM
+    // Phase 1 + Phase 2 Pipelined in Parallel: start Vision AI immediately without waiting for sequential DB writes!
     const pendingLabel = "Sedang mengecek foto...";
     const pendingReason = "Foto baru diterima dari kotak, sedang diperiksa...";
-
-    const [photoIns] = await sql`
-      INSERT INTO pp_photos (username, trigger_label, ai_label, is_package, confidence, reason, image)
-      VALUES (${DEVICE_USERNAME}, ${trigText}, ${pendingLabel}, ${null}, ${0}, ${pendingReason}, ${dataUrl})
-      RETURNING id
-    `;
-    const photoId = Number(photoIns?.id || 0);
-
-    await sql`
-      DELETE FROM pp_photos WHERE username = ${DEVICE_USERNAME}
-      AND id NOT IN (SELECT id FROM pp_photos WHERE username = ${DEVICE_USERNAME} ORDER BY id DESC LIMIT 30)
-    `;
-
-    await sql`
-      INSERT INTO pp_esp_state (
-        device_id, repaired_pct, last_photo_id, last_photo_trigger, last_photo_time,
-        ai_ok, ai_is_package, ai_confidence, ai_label, ai_reason, ai_latency_ms, updated_at
-      ) VALUES (
-        ${deviceId}, ${decoded.repairedPct}, ${photoId}, ${trigText}, ${timeStr},
-        TRUE, ${null}, ${0}, ${pendingLabel}, ${pendingReason}, ${0}, NOW()
-      )
-      ON CONFLICT (device_id) DO UPDATE SET
-        repaired_pct = EXCLUDED.repaired_pct,
-        last_photo_id = EXCLUDED.last_photo_id,
-        last_photo_trigger = EXCLUDED.last_photo_trigger,
-        last_photo_time = EXCLUDED.last_photo_time,
-        ai_ok = EXCLUDED.ai_ok,
-        ai_is_package = EXCLUDED.ai_is_package,
-        ai_confidence = EXCLUDED.ai_confidence,
-        ai_label = EXCLUDED.ai_label,
-        ai_reason = EXCLUDED.ai_reason,
-        ai_latency_ms = EXCLUDED.ai_latency_ms,
-        updated_at = NOW()
-    `;
-
-    // Phase 2: Run Arilo VLM with live ultrasonic sensor-fusion context and update the already-visible photo & state
-    const memRows = await sql`
-      SELECT label, is_package, note FROM pp_ai_feedback ORDER BY id DESC LIMIT 4
-    `;
     const qDist = Number(req.query?.dist);
     const qBase = Number(req.query?.baseline);
     const liveDist = Number.isFinite(qDist) && qDist > 0 ? qDist : Number(dev?.dist || 0);
     const liveBase = Number.isFinite(qBase) && qBase >= 0 ? qBase : Number(dev?.baseline || 0);
-    const ai = await runCloudVlm(aiDataUrl, memRows, {
-      dist: liveDist,
-      baseline: liveBase,
-      triggerCode,
-    });
 
-    await sql`
-      UPDATE pp_photos
-      SET ai_label = ${ai.label},
-          is_package = ${ai.is_package},
-          confidence = ${ai.confidence},
-          reason = ${ai.reason}
-      WHERE id = ${photoId}
-    `;
+    const [[photoIns], memRows] = await Promise.all([
+      sql`
+        INSERT INTO pp_photos (username, trigger_label, ai_label, is_package, confidence, reason, image)
+        VALUES (${DEVICE_USERNAME}, ${trigText}, ${pendingLabel}, ${null}, ${0}, ${pendingReason}, ${dataUrl})
+        RETURNING id
+      `,
+      sql`SELECT label, is_package, note FROM pp_ai_feedback ORDER BY id DESC LIMIT 4`,
+    ]);
+    const photoId = Number(photoIns?.id || 0);
+
+    // Publish image to web AND race Vision AI models IN PARALLEL!
+    const [, ai] = await Promise.all([
+      sql`
+        INSERT INTO pp_esp_state (
+          device_id, repaired_pct, last_photo_id, last_photo_trigger, last_photo_time,
+          ai_ok, ai_is_package, ai_confidence, ai_label, ai_reason, ai_latency_ms, updated_at
+        ) VALUES (
+          ${deviceId}, ${decoded.repairedPct}, ${photoId}, ${trigText}, ${timeStr},
+          TRUE, ${null}, ${0}, ${pendingLabel}, ${pendingReason}, ${0}, NOW()
+        )
+        ON CONFLICT (device_id) DO UPDATE SET
+          repaired_pct = EXCLUDED.repaired_pct,
+          last_photo_id = EXCLUDED.last_photo_id,
+          last_photo_trigger = EXCLUDED.last_photo_trigger,
+          last_photo_time = EXCLUDED.last_photo_time,
+          ai_ok = EXCLUDED.ai_ok,
+          ai_is_package = EXCLUDED.ai_is_package,
+          ai_confidence = EXCLUDED.ai_confidence,
+          ai_label = EXCLUDED.ai_label,
+          ai_reason = EXCLUDED.ai_reason,
+          ai_latency_ms = EXCLUDED.ai_latency_ms,
+          updated_at = NOW()
+      `,
+      runCloudVlm(aiDataUrl, memRows, { dist: liveDist, baseline: liveBase, triggerCode }),
+    ]);
 
     const sensorHasObj = liveDist > 0 && (liveBase <= 0 ? liveDist <= 35.0 : (liveBase - liveDist) >= 4.0);
-    // Lock protection WHENEVER AI sees a real parcel (even if parcel is in 45-deg camera view outside 90-deg ultrasonic!)
     const shouldLock = Boolean(ai.is_package && (triggerCode === "A" || triggerCode === "M"));
     const lockSource = shouldLock ? (sensorHasObj ? "both" : "camera") : "";
-    await sql`
-      UPDATE pp_esp_state
-      SET ai_ok = ${ai.ok},
-          ai_is_package = ${ai.is_package},
-          ai_confidence = ${ai.confidence},
-          ai_label = ${ai.label},
-          ai_reason = ${ai.reason},
-          ai_model = ${ai.model},
-          ai_latency_ms = ${ai.latency_ms},
-          cloud_lock = ${shouldLock},
-          cloud_lock_source = ${lockSource},
-          cam_ref_grid = ${currentGrid},
-          cloud_lock_dist = CASE WHEN ${shouldLock && sensorHasObj} THEN ${liveDist} ELSE 0 END,
-          cloud_last_shift_dist = CASE WHEN ${shouldLock && sensorHasObj} THEN ${liveDist} ELSE 0 END,
-          esp_state = CASE WHEN ${shouldLock} THEN 'PROTECTED' WHEN ${!ai.is_package && triggerCode === "A"} THEN 'REJECTED_WAIT' ELSE esp_state END,
-          updated_at = NOW()
-      WHERE device_id = ${deviceId} AND last_photo_id = ${photoId}
-    `;
-
     const verdictChar = ai.is_package ? "V" : "R";
     const confPct = Math.round(ai.confidence * 100);
     const verdictTxt = ai.is_package ? "Paket" : "Bukan Paket";
     const pill = ai.is_package ? "pill-parcel" : "pill-warn";
-    await sql`
-      INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
-      VALUES (
-        ${DEVICE_USERNAME},
-        ${timeStr},
-        ${`Hasil Foto: ${verdictTxt} (${confPct}%)`},
-        ${`${ai.label}: ${ai.reason}`},
-        ${distStr},
-        ${verdictTxt},
-        ${"detect"},
-        ${pill}
-      )
-    `;
+
+    // Commit final AI verdict, photo metadata, activity log, and prune old photos ALL IN PARALLEL!
+    await Promise.all([
+      sql`
+        UPDATE pp_photos
+        SET ai_label = ${ai.label},
+            is_package = ${ai.is_package},
+            confidence = ${ai.confidence},
+            reason = ${ai.reason}
+        WHERE id = ${photoId}
+      `,
+      sql`
+        UPDATE pp_esp_state
+        SET ai_ok = ${ai.ok},
+            ai_is_package = ${ai.is_package},
+            ai_confidence = ${ai.confidence},
+            ai_label = ${ai.label},
+            ai_reason = ${ai.reason},
+            ai_model = ${ai.model},
+            ai_latency_ms = ${ai.latency_ms},
+            cloud_lock = ${shouldLock},
+            cloud_lock_source = ${lockSource},
+            cam_ref_grid = ${currentGrid},
+            cloud_lock_dist = CASE WHEN ${shouldLock && sensorHasObj} THEN ${liveDist} ELSE 0 END,
+            cloud_last_shift_dist = CASE WHEN ${shouldLock && sensorHasObj} THEN ${liveDist} ELSE 0 END,
+            esp_state = CASE WHEN ${shouldLock} THEN 'PROTECTED' WHEN ${!ai.is_package && triggerCode === "A"} THEN 'REJECTED_WAIT' ELSE esp_state END,
+            updated_at = NOW()
+        WHERE device_id = ${deviceId} AND last_photo_id = ${photoId}
+      `,
+      sql`
+        INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
+        VALUES (
+          ${DEVICE_USERNAME},
+          ${timeStr},
+          ${`Hasil Foto: ${verdictTxt} (${confPct}%)`},
+          ${`${ai.label}: ${ai.reason}`},
+          ${distStr},
+          ${verdictTxt},
+          ${"detect"},
+          ${pill}
+        )
+      `,
+      sql`
+        DELETE FROM pp_photos WHERE username = ${DEVICE_USERNAME}
+        AND id NOT IN (SELECT id FROM pp_photos WHERE username = ${DEVICE_USERNAME} ORDER BY id DESC LIMIT 30)
+      `,
+    ]);
 
     return res.status(200).json({
       ok: true,
