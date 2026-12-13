@@ -669,7 +669,7 @@ export async function handleEspRequest(req, res, sql) {
     }
 
     const updatedMs = dev.updated_at ? new Date(dev.updated_at).getTime() : 0;
-    const connected = updatedMs > 0 && Date.now() - updatedMs <= 15000;
+    const connected = updatedMs > 0 && Date.now() - updatedMs <= 25000;
     const lastPhotoId = Number(dev.last_photo_id || 0);
 
     let lastPhotoData = "";
@@ -768,23 +768,22 @@ export async function handleEspRequest(req, res, sql) {
 
     if (!prev || prev.esp_state !== newState) {
       const pillMap = {
-        STANDBY: ["Siaga", "detect", "pill-safe"],
-        DETECTING: ["Deteksi", "detect", "pill-info"],
-        VERIFYING: ["Cek AI", "detect", "pill-info"],
-        REJECTED_WAIT: ["Bukan Paket", "detect", "pill-warn"],
-        PROTECTED: ["Terlindungi", "detect", "pill-parcel"],
-        AUTHORIZED: ["Izin 60s", "auth", "pill-safe"],
-        ALARM: ["Alarm", "alert", "pill-danger"],
+        STANDBY: ["Kotak Siaga", "Siaga", "detect", "pill-safe"],
+        DETECTING: ["Benda Terdeteksi", "Mengecek", "detect", "pill-info"],
+        VERIFYING: ["Memotret & Cek Foto", "Cek Foto", "detect", "pill-info"],
+        REJECTED_WAIT: ["Bukan Paket (Diabaikan)", "Bukan Paket", "detect", "pill-warn"],
+        PROTECTED: ["Paket Masuk & Dijaga", "Dijaga", "detect", "pill-parcel"],
+        AUTHORIZED: ["Izin Ambil Aktif", "Diizinkan", "auth", "pill-safe"],
+        ALARM: ["Paket Diambil Tanpa Izin!", "Alarm", "alert", "pill-danger"],
       };
-      const [stLbl, kind, pill] = pillMap[newState] || [newState, "detect", "pill-info"];
-      const baseTxt = baseline <= 0 ? "mode area terbuka <=35cm" : `baseline ${baseline.toFixed(1)} cm`;
+      const [titleTxt, stLbl, kind, pill] = pillMap[newState] || [`Status: ${newState}`, newState, "detect", "pill-info"];
       await sql`
         INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
         VALUES (
           ${DEVICE_USERNAME},
           ${nowWibTime()},
-          ${`Status ESP32 -> ${newState}`},
-          ${`Jarak ${fmtDist(dist, baseline, sensorOk)} (${baseTxt}, Wi-Fi Direct).`},
+          ${titleTxt},
+          ${`Jarak sensor: ${fmtDist(dist, baseline, sensorOk)} (Wi-Fi).`},
           ${fmtDist(dist, baseline, sensorOk)},
           ${stLbl},
           ${kind},
@@ -834,10 +833,10 @@ export async function handleEspRequest(req, res, sql) {
     const dataUrl = `data:image/png;base64,${pngBuf.toString("base64")}`;
 
     const triggerNames = {
-      A: "Otomatis saat objek tiba (Wi-Fi Direct)",
-      T: "ALERT! Bukti pengambilan tanpa izin",
-      P: "Bukti pengambilan sah oleh pemilik",
-      M: "Snapshot manual OV7670 (Wi-Fi Direct)",
+      A: "Otomatis saat benda masuk",
+      T: "Bukti saat diambil tanpa izin",
+      P: "Bukti setelah diambil dengan izin",
+      M: "Diambil manual dari web",
     };
     const trigText = triggerNames[triggerCode] || `Trigger ${triggerCode}`;
     const timeStr = nowWibTime();
@@ -900,8 +899,8 @@ export async function handleEspRequest(req, res, sql) {
     }
 
     // Phase 1: Publish captured image immediately before calling Arilo VLM
-    const pendingLabel = "Menganalisis AI...";
-    const pendingReason = "Foto baru diterima dari OV7670. Menunggu hasil Arilo Vision AI...";
+    const pendingLabel = "Sedang mengecek foto...";
+    const pendingReason = "Foto baru diterima dari kotak, sedang diperiksa...";
 
     const [photoIns] = await sql`
       INSERT INTO pp_photos (username, trigger_label, ai_label, is_package, confidence, reason, image)
@@ -967,15 +966,15 @@ export async function handleEspRequest(req, res, sql) {
 
     const verdictChar = ai.is_package ? "V" : "R";
     const confPct = Math.round(ai.confidence * 100);
-    const verdictTxt = ai.is_package ? "PAKET SAH" : "BUKAN PAKET";
+    const verdictTxt = ai.is_package ? "Paket" : "Bukan Paket";
     const pill = ai.is_package ? "pill-parcel" : "pill-warn";
     await sql`
       INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
       VALUES (
         ${DEVICE_USERNAME},
         ${timeStr},
-        ${`Cloud AI (${verdictTxt} ${confPct}%)`},
-        ${`${ai.label}: ${ai.reason} (${ai.model}, ${ai.latency_ms} ms, Viterbi ${decoded.repairedPct}%).`},
+        ${`Hasil Foto: ${verdictTxt} (${confPct}%)`},
+        ${`${ai.label}: ${ai.reason}`},
         ${distStr},
         ${verdictTxt},
         ${"detect"},
@@ -1008,10 +1007,10 @@ export async function handleEspRequest(req, res, sql) {
     if (note) {
       await sql`
         INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
-        VALUES (${DEVICE_USERNAME}, ${nowWibTime()}, ${`Perintah '${cmd}' (Antrean Cloud)`}, ${note.slice(0, 260)}, ${"--"}, ${"Menunggu"}, ${"auth"}, ${"pill-info"})
+        VALUES (${DEVICE_USERNAME}, ${nowWibTime()}, ${"Perintah Dikirim ke Kotak"}, ${note.slice(0, 260)}, ${"--"}, ${"Dikirim"}, ${"auth"}, ${"pill-info"})
       `;
     }
-    return res.status(200).json({ ok: true, message: `Perintah '${cmd}' dikirim ke ESP32 via Cloud.` });
+    return res.status(200).json({ ok: true, message: "Perintah dikirim ke kotak paket." });
   }
 
   if (action === "config") {
