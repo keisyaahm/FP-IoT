@@ -587,7 +587,7 @@
   function startCloudEspPolling() {
     if (cloudPollTimer) clearInterval(cloudPollTimer);
     pollCloudEspStatus();
-    cloudPollTimer = setInterval(pollCloudEspStatus, 1500);
+    cloudPollTimer = setInterval(pollCloudEspStatus, 900);
   }
 
   async function sendEspCommand(cmd, note) {

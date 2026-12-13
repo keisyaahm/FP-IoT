@@ -376,9 +376,9 @@ function setTitleAlert(active, text) {
 
 window.ppNotifyUser = function (title, body, urgent = false) {
   if (urgent) {
-    playBuzzerSound(2450, 550, 3);
+    startWebAlarmSiren(25000);
     if (navigator.vibrate) {
-      try { navigator.vibrate([320, 140, 320, 140, 480]); } catch (_) {}
+      try { navigator.vibrate([450, 150, 450, 150, 450, 150, 600]); } catch (_) {}
     }
     setTitleAlert(true, `⚠️ ${title}`);
   }
@@ -812,6 +812,12 @@ function render() {
   if (trPkg) trPkg.disabled = !hasVerifiablePhoto || state.aiAnalyzing;
   if (trNon) trNon.disabled = !hasVerifiablePhoto || state.aiAnalyzing;
 
+  const dlBtn = document.getElementById('btn-download-photo');
+  if (dlBtn) {
+    const canDownload = Boolean(state.realPhotoUrl || state.packagePresent);
+    dlBtn.disabled = !canDownload;
+  }
+
   const resetBtn = document.getElementById('ctrl-reset-btn');
   if (resetBtn) {
     const canReset = Boolean(state.alarmActive || state.alarmMuted || state.authStatus === 'AUTHORIZED' || state.packagePresent || state.foreignObject);
@@ -823,7 +829,10 @@ function render() {
   const markReadBtn = document.getElementById('mark-read-btn');
   if (markReadBtn) markReadBtn.disabled = unread === 0;
 
-  if (!state.alarmActive) setTitleAlert(false);
+  if (!state.alarmActive) {
+    setTitleAlert(false);
+    stopWebAlarmSiren();
+  }
   syncNotifPermissionBtn();
 
   renderAlertAndStepper();
@@ -1259,18 +1268,32 @@ document.getElementById('mark-read-btn').addEventListener('click', () => {
   render();
   showToast('Semua notifikasi ditandai dibaca.');
 });
-function playBuzzerSound(freq = 2200, durMs = 350, pulses = 1) {
+let sirenTimer = null;
+let sirenStopTimeout = null;
+let sharedAudioCtx = null;
+
+function getAudioCtx() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  if (!sharedAudioCtx) sharedAudioCtx = new AC();
+  if (sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
+function playBuzzerSound(freq = 2600, durMs = 450, pulses = 1, volume = 0.85) {
   try {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    const ctx = new AC();
+    const ctx = getAudioCtx();
+    if (!ctx) return;
     for (let i = 0; i < pulses; i++) {
-      const start = ctx.currentTime + i * ((durMs + 140) / 1000);
+      const start = ctx.currentTime + i * ((durMs + 110) / 1000);
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(freq, start);
-      gain.gain.setValueAtTime(0.08, start);
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(i % 2 === 0 ? freq : Math.max(1400, freq - 700), start);
+      gain.gain.setValueAtTime(volume, start);
+      gain.gain.setValueAtTime(volume, start + (durMs * 0.82) / 1000);
       gain.gain.exponentialRampToValueAtTime(0.001, start + durMs / 1000);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -1278,6 +1301,45 @@ function playBuzzerSound(freq = 2200, durMs = 350, pulses = 1) {
       osc.stop(start + durMs / 1000);
     }
   } catch (_) {}
+}
+
+function stopWebAlarmSiren() {
+  if (sirenTimer) { clearInterval(sirenTimer); sirenTimer = null; }
+  if (sirenStopTimeout) { clearTimeout(sirenStopTimeout); sirenStopTimeout = null; }
+}
+
+function startWebAlarmSiren(durationMs = 25000) {
+  stopWebAlarmSiren();
+  playBuzzerSound(2900, 320, 3, 0.88);
+  sirenTimer = setInterval(() => {
+    if (!state.alarmActive) {
+      stopWebAlarmSiren();
+      return;
+    }
+    playBuzzerSound(2900, 320, 3, 0.88);
+  }, 1350);
+  sirenStopTimeout = setTimeout(stopWebAlarmSiren, durationMs);
+}
+
+// Download current camera photo directly as PNG/JPG
+const btnDownloadPhoto = document.getElementById('btn-download-photo');
+if (btnDownloadPhoto) {
+  btnDownloadPhoto.addEventListener('click', () => {
+    const imgEl = document.querySelector('#cam-scene-svg img.cam-photo');
+    const src = state.realPhotoUrl || (imgEl && imgEl.src) || '';
+    if (!src) {
+      showToast('Belum ada foto untuk diunduh.', 'info');
+      return;
+    }
+    const stamp = new Date().toISOString().replace(/[:T-]/g, '').slice(0, 14);
+    const a = document.createElement('a');
+    a.href = src;
+    a.download = `paketproof_${stamp}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    showToast('Foto sedang diunduh.', 'success');
+  });
 }
 
 document.getElementById('test-buzzer-btn').addEventListener('click', () => {

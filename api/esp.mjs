@@ -518,15 +518,12 @@ async function runCloudVlm(dataUrl, memoryItems) {
   }
 
   const prompt =
-    "Kamu adalah sistem AI keamanan kotak paket IoT (PaketProof) yang menganalisis foto kamera OV7670 " +
-    "(160x120 yang sudah diperbaiki Viterbi dan diperbesar 2x, wajar bila agak buram/overexposed). " +
-    "Nilai dari bentuk umum, siluet kotak/kantong, warna kemasan, lakban, atau label resi. " +
-    "Tentukan apakah ada PAKET pengiriman (kardus cokelat/putih, polymailer/plastik kurir, bubble wrap, amplop paket, kotak berlabel, ATAU " +
-    "pesanan makanan/minuman ojol seperti paper bag resto, kantong kresek berisi kotak makan/mika, kotak nasi/pizza, atau kantong minuman GoFood/GrabFood/ShopeeFood) " +
-    "atau BUKAN PAKET (area kosong, hanya tangan tanpa paket, batu/kerikil, botol minum pribadi, sandal/sepatu, kertas acak, kain, atau objek asing)." +
+    "Analisator foto kotak paket IoT (kamera OV7670 buram/rendah cahaya). " +
+    "PAKET (true): kardus, polymailer, bubble wrap, amplop, kantong makanan/minuman ojol. " +
+    "BUKAN PAKET (false): kosong, gelap total tanpa bentuk, tangan saja, botol minum, sandal, kertas acak." +
     lessonsBlock +
-    '\n\nBalas HANYA JSON valid tanpa markdown dengan format persis: ' +
-    '{"is_package": true/false, "confidence": 0.0-1.0, "label": "nama singkat objek", "reason": "alasan singkat bahasa Indonesia"}';
+    '\nBalas CEPAT HANYA JSON valid 1 baris tanpa penjelasan panjang: ' +
+    '{"is_package":true/false,"confidence":0.0-1.0,"label":"nama singkat","reason":"1 kalimat singkat bahasa Indonesia"}';
 
   const models = Array.from(new Set([primary, "deepseek-v4.1-flash"]));
   const t0 = Date.now();
@@ -542,8 +539,8 @@ async function runCloudVlm(dataUrl, memoryItems) {
         },
         body: JSON.stringify({
           model,
-          temperature: 0.1,
-          max_tokens: 1024,
+          temperature: 0.0,
+          max_tokens: 220,
           messages: [
             {
               role: "user",
@@ -828,6 +825,8 @@ export async function handleEspRequest(req, res, sql) {
 
     const med = median3x3Rgb(decoded.rgb, decoded.width, decoded.height);
     const rotated = rotateRgb(med, decoded.width, decoded.height, rotateDeg);
+    const compactPngBuf = encodePngRgb(rotated.rgb, rotated.width, rotated.height);
+    const aiDataUrl = `data:image/png;base64,${compactPngBuf.toString("base64")}`;
     const upscaled = upscale2xRgb(rotated.rgb, rotated.width, rotated.height);
     const pngBuf = encodePngRgb(upscaled.rgb, upscaled.width, upscaled.height);
     const dataUrl = `data:image/png;base64,${pngBuf.toString("base64")}`;
@@ -940,7 +939,7 @@ export async function handleEspRequest(req, res, sql) {
     const memRows = await sql`
       SELECT label, is_package, note FROM pp_ai_feedback ORDER BY id DESC LIMIT 10
     `;
-    const ai = await runCloudVlm(dataUrl, memRows);
+    const ai = await runCloudVlm(aiDataUrl, memRows);
 
     await sql`
       UPDATE pp_photos
