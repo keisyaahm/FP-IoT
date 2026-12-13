@@ -488,6 +488,57 @@
     }
   }
 
+  const DEMO_AWBS = new Set(['SPXID0492184421', 'JP9928172635', 'GF-882910']);
+
+  async function triggerIncomingParcelAutomation(parcel) {
+    if (!parcel || parcel._incomingNotified) return;
+    parcel._incomingNotified = true;
+
+    const note = `CCTV Live aktif otomatis: ${parcel.name} (${parcel.awb}) sedang diantar kurir`;
+    if (typeof state !== 'undefined') state.liveCamOn = true;
+
+    let cmdSent = false;
+    try {
+      if (typeof window.__ppSendEspCommand === 'function') {
+        cmdSent = await window.__ppSendEspCommand('L', note, true);
+      }
+      if (!cmdSent) {
+        const r = await fetch('/api/esp?action=command', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cmd: 'L', note })
+        });
+        const j = await r.json().catch(() => ({}));
+        cmdSent = Boolean(r.ok && j.ok);
+      }
+    } catch (_) {}
+
+    if (typeof playBuzzerSound === 'function') {
+      playBuzzerSound(1320, 110, 2, 0.35);
+    }
+    if (typeof addNotif === 'function') {
+      addNotif(
+        'Paket Mau Datang!',
+        `${parcel.name} (${parcel.awb}) sedang diantar kurir. CCTV Live kotak otomatis dinyalakan.`,
+        'pill-parcel',
+        'Segera Tiba'
+      );
+    }
+    if (typeof addLog === 'function') {
+      addLog(
+        'Paket Mau Datang · CCTV Live ON',
+        `${parcel.name} sedang diantar kurir. Kamera kotak otomatis memantau live.`,
+        'Live ON',
+        'detect',
+        'pill-info'
+      );
+    }
+    if (typeof showToast === 'function') {
+      showToast(`Paket "${parcel.name}" mau datang! Notifikasi terkirim & CCTV Live otomatis ON.`, 'success');
+    }
+    if (typeof render === 'function') render();
+  }
+
   function mapStatusTextToStage(text) {
     const t = String(text || '').toLowerCase();
     if (t.includes('delivered') || t.includes('terkirim') || t.includes('diterima') || t.includes('selesai')) return 4;
@@ -496,22 +547,24 @@
     return 1;
   }
 
-  async function syncWithApi() {
-    const p = getSelected();
+  async function syncWithApi(targetParcel = null, silent = false) {
+    const p = targetParcel || getSelected();
     if (!p) return;
     const noteEl = document.getElementById('track-api-note');
     const syncBtn = document.getElementById('btn-sync-api');
 
     if (['gofood', 'grabfood', 'shopeefood'].includes(p.courier)) {
-      if (p.shareUrl) {
-        window.open(p.shareUrl, '_blank', 'noopener');
-      } else if (typeof showToast === 'function') {
-        showToast('Untuk ojol, tempel link Share Lacak dari GoFood/GrabFood saat menambah pesanan, atau klik tahap di atas.', 'info');
+      if (!silent) {
+        if (p.shareUrl) {
+          window.open(p.shareUrl, '_blank', 'noopener');
+        } else if (typeof showToast === 'function') {
+          showToast('Untuk ojol, tempel link Share Lacak dari GoFood/GrabFood saat menambah pesanan, atau klik tahap di atas.', 'info');
+        }
       }
       return;
     }
 
-    if (syncBtn) {
+    if (!silent && syncBtn) {
       syncBtn.dataset.loading = '1';
       syncBtn.disabled = true;
       syncBtn.textContent = 'Memperbarui...';
@@ -526,13 +579,16 @@
       const j = await r.json();
 
       if (!r.ok || !j.ok) {
-        if (noteEl) noteEl.textContent = (j && j.error) || 'Status resi belum ditemukan. Coba cek lewat tombol Buka Web Kurir.';
-        if (typeof showToast === 'function') showToast((j && j.error) || 'Resi belum ditemukan. Coba tombol Buka Web Kurir.', 'info');
+        if (!silent) {
+          if (noteEl) noteEl.textContent = (j && j.error) || 'Status resi belum ditemukan. Coba cek lewat tombol Buka Web Kurir.';
+          if (typeof showToast === 'function') showToast((j && j.error) || 'Resi belum ditemukan. Coba tombol Buka Web Kurir.', 'info');
+        }
         return;
       }
 
       const fullText = `${j.status || ''} ${j.last_desc || ''} ${j.last_location || ''}`;
-      p.stage = mapStatusTextToStage(fullText);
+      const nextStage = mapStatusTextToStage(fullText);
+      p.stage = nextStage;
       p.note = j.last_desc || j.status || p.note;
       p.history = Array.isArray(j.history) ? j.history : [];
 
@@ -558,14 +614,22 @@
 
       saveParcels(p);
       renderUI();
-      renderMapForParcel(p);
-      if (noteEl) noteEl.textContent = `Resi asli diperbarui (${j.status || 'OK'}): ${j.last_desc || 'Posisi terbaru tampil di peta.'}`;
-      if (typeof showToast === 'function') showToast('Posisi resi asli berhasil diperbarui di peta!', 'success');
+      if (getSelected() && getSelected().id === p.id) renderMapForParcel(p);
+
+      if (nextStage === 3) {
+        await triggerIncomingParcelAutomation(p);
+        if (!silent && noteEl) noteEl.textContent = `Paket sedang diantar kurir! Notifikasi terkirim & CCTV Live otomatis dinyalakan.`;
+      } else if (!silent) {
+        if (noteEl) noteEl.textContent = `Resi asli diperbarui (${j.status || 'OK'}): ${j.last_desc || 'Posisi terbaru tampil di peta.'}`;
+        if (typeof showToast === 'function') showToast('Posisi resi asli berhasil diperbarui di peta!', 'success');
+      }
     } catch (_) {
-      if (noteEl) noteEl.textContent = 'Belum bisa terhubung ke endpoint lacak. Klik Cek Resi Resmi (Gratis) untuk langsung melihat status.';
-      if (typeof showToast === 'function') showToast('Gagal menghubungi layanan lacak. Coba tombol Cek Resi Resmi.', 'error');
+      if (!silent) {
+        if (noteEl) noteEl.textContent = 'Belum bisa terhubung ke endpoint lacak. Klik Cek Resi Resmi (Gratis) untuk langsung melihat status.';
+        if (typeof showToast === 'function') showToast('Gagal menghubungi layanan lacak. Coba tombol Cek Resi Resmi.', 'error');
+      }
     } finally {
-      if (syncBtn) {
+      if (!silent && syncBtn) {
         delete syncBtn.dataset.loading;
         syncBtn.disabled = !getSelected();
         syncBtn.textContent = 'Perbarui Status';
@@ -602,10 +666,15 @@
       btn.addEventListener('click', () => {
         const p = getSelected();
         if (!p) return;
-        p.stage = Number(btn.dataset.stage);
+        const nextStage = Number(btn.dataset.stage);
+        p.stage = nextStage;
+        if (nextStage < 3) p._incomingNotified = false;
         saveParcels(p);
         renderUI();
         renderMapForParcel(p);
+        if (nextStage === 3) {
+          triggerIncomingParcelAutomation(p);
+        }
       });
     });
 
@@ -628,7 +697,7 @@
     }
 
     const btnApi = document.getElementById('btn-sync-api');
-    if (btnApi) btnApi.addEventListener('click', syncWithApi);
+    if (btnApi) btnApi.addEventListener('click', () => syncWithApi());
 
     const btnSaveKey = document.getElementById('btn-save-bb-key');
     if (btnSaveKey) {
@@ -707,9 +776,12 @@
         renderMapForParcel(newItem);
         if (typeof showToast === 'function') showToast(`"${name}" ditambahkan ke daftar.`, 'success');
 
-        // Automatically fetch live tracking from server-configured BinderByte for courier parcels
+        // Automatically fetch live tracking from server-configured BinderByte for courier parcels,
+        // or trigger incoming parcel alert + CCTV Live ON immediately for food/ojol (stage 3).
         if (!['gofood', 'grabfood', 'shopeefood'].includes(courier)) {
-          syncWithApi();
+          syncWithApi(newItem, false);
+        } else if (newItem.stage === 3) {
+          triggerIncomingParcelAutomation(newItem);
         }
       });
     }
@@ -748,6 +820,24 @@
       }, 150);
     }
   };
+
+  async function pollActiveParcelsForIncoming() {
+    if (document.hidden) return;
+    const shell = document.getElementById('app-shell');
+    if (shell && shell.style.display === 'none') return;
+    const candidates = parcels.filter(item =>
+      item &&
+      item.stage < 3 &&
+      !item._incomingNotified &&
+      item.awb &&
+      !DEMO_AWBS.has(String(item.awb).trim()) &&
+      !['gofood', 'grabfood', 'shopeefood'].includes(item.courier)
+    );
+    for (const item of candidates.slice(0, 3)) {
+      await syncWithApi(item, true);
+    }
+  }
+  setInterval(pollActiveParcelsForIncoming, 90000);
 
   renderUI();
   bindEvents();

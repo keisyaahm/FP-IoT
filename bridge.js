@@ -624,7 +624,7 @@
     cloudPollTimer = setInterval(pollCloudEspStatus, 500);
   }
 
-  async function sendEspCommand(cmd, note) {
+  async function sendEspCommand(cmd, note, silent = false) {
     if (backendAvailable && serialConnected) {
       try {
         const r = await fetch(apiUrl('/api/command'), {
@@ -633,7 +633,7 @@
           body: JSON.stringify({ cmd, note })
         });
         const j = await r.json();
-        if (typeof showToast === 'function') showToast(j.message || `Perintah ${cmd} dikirim.`, j.ok ? 'success' : 'error');
+        if (!silent && typeof showToast === 'function') showToast(j.message || `Perintah ${cmd} dikirim.`, j.ok ? 'success' : 'error');
         pollStatus();
         return j.ok;
       } catch (_) {
@@ -648,7 +648,7 @@
           body: JSON.stringify({ cmd, note })
         });
         const j = await r.json();
-        if (typeof showToast === 'function') showToast(j.message || `Perintah ${cmd} dikirim ke Cloud.`, j.ok ? 'success' : 'error');
+        if (!silent && typeof showToast === 'function') showToast(j.message || `Perintah ${cmd} dikirim ke Cloud.`, j.ok ? 'success' : 'error');
         pollCloudEspStatus();
         return Boolean(j.ok);
       } catch (_) {
@@ -657,6 +657,7 @@
     }
     return false;
   }
+  window.__ppSendEspCommand = sendEspCommand;
 
   function loadLocalMemory() {
     try {
