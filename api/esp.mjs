@@ -1568,7 +1568,7 @@ export async function handleEspRequest(req, res, sql) {
     const body = await readJsonBody(req);
     const isPkg = Boolean(body.is_package ?? true);
     const override = Boolean(body.override_esp ?? true);
-    const [dev] = await sql`SELECT ai_label FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1`;
+    const [dev] = await sql`SELECT ai_label, dist, baseline FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1`;
     const aiLabel = String(body.label || dev?.ai_label || "Objek").trim().slice(0, 80);
     const note = String(
       body.note || (isPkg ? "Dikonfirmasi pemilik sebagai paket sah" : "Dikoreksi pemilik sebagai bukan paket")
@@ -1588,13 +1588,22 @@ export async function handleEspRequest(req, res, sql) {
     const total = Number(cnt?.total || 1);
     const reasonMsg = `Terkalibrasi oleh pemilik (${total} sampel latihan tersimpan).`;
 
+    const fDist = Number(dev?.dist || 0);
+    const fBase = Number(dev?.baseline || 0);
+    const fSensorObj = fDist > 0 && (fBase <= 0 ? fDist <= 35.0 : (fBase - fDist) >= 4.0);
     await sql`
       INSERT INTO pp_esp_state (device_id, ai_is_package, ai_label, ai_reason, updated_at)
       VALUES (${deviceId}, ${isPkg}, ${aiLabel}, ${reasonMsg}, NOW())
       ON CONFLICT (device_id) DO UPDATE SET
         ai_is_package = EXCLUDED.ai_is_package,
         ai_label = EXCLUDED.ai_label,
-        ai_reason = EXCLUDED.ai_reason
+        ai_reason = EXCLUDED.ai_reason,
+        cloud_lock = ${isPkg},
+        cloud_lock_source = ${isPkg ? (fSensorObj ? "both" : "camera") : ""},
+        cloud_lock_dist = ${isPkg && fSensorObj ? fDist : 0},
+        cloud_last_shift_dist = ${isPkg && fSensorObj ? fDist : 0},
+        cloud_alarm_until = CASE WHEN ${!isPkg} THEN 0 ELSE pp_esp_state.cloud_alarm_until END,
+        esp_state = ${isPkg ? "PROTECTED" : "REJECTED_WAIT"}
     `;
     await sql`
       INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
