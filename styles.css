@@ -3797,3 +3797,45 @@ html, body {
     width: 100%;
   }
 }
+
+
+/* Portrait 9:16 / 3:4 Camera Stage (Uncropped Full View + Quick Rotate) */
+.cam-preview-hero {
+  height: 440px !important;
+  background: radial-gradient(circle at center, #182235 0%, #0B1220 100%) !important;
+}
+.cam-preview-hero .cam-photo,
+.cam-photo {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+  object-position: center !important;
+  transition: transform 0.2s ease;
+}
+.cam-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+.cam-rot-btn {
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  background: rgba(15, 23, 42, 0.72);
+  color: #F8FAFC;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background 0.15s ease;
+}
+.cam-rot-btn:hover {
+  background: rgba(37, 99, 235, 0.88);
+  border-color: rgba(147, 197, 253, 0.6);
+}
+@media (max-width: 900px) {
+  .cam-preview-hero {
+    height: 380px !important;
+  }
+}

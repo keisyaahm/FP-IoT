@@ -1087,6 +1087,27 @@ if (btnSnapCam) {
   });
 }
 
+// Quick 90-deg portrait/orientation rotate directly on camera preview (synced with Pengaturan Alat & Cloud)
+let previewExtraRot = 0;
+const btnQuickRot = document.getElementById('btn-quick-rotate');
+if (btnQuickRot) {
+  btnQuickRot.addEventListener('click', () => {
+    const sel = document.getElementById('cam-rotate-select');
+    const cur = sel ? Number(sel.value || 0) : 0;
+    const next = (cur + 90) % 360;
+    previewExtraRot = (previewExtraRot + 90) % 360;
+    if (sel) {
+      sel.value = String(next);
+      sel.dispatchEvent(new Event('change'));
+    }
+    const img = document.querySelector('#cam-scene-svg .cam-photo');
+    if (img) {
+      img.style.transform = previewExtraRot ? `rotate(${previewExtraRot}deg)` : '';
+    }
+    showToast(`Arah foto diatur ke ${next}°.`, 'info');
+  });
+}
+
 const heroPrimaryBtn = document.getElementById('hero-primary-btn');
 if (heroPrimaryBtn) {
   heroPrimaryBtn.addEventListener('click', () => {
