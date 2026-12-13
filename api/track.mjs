@@ -41,7 +41,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         ok: false,
         needs_key: true,
-        error: "Masukkan API Key gratis BinderByte 1x di pengaturan bawah peta, atau klik Cek Resi Resmi.",
+        error: "Layanan lacak otomatis sedang tidak tersedia. Klik Buka Web Kurir untuk cek langsung.",
       });
     }
     if (!courier || !awb) {

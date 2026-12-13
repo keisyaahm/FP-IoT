@@ -44,7 +44,7 @@
             <label for="login-password">Kata Sandi</label>
             <input id="login-password" class="login-input" type="password" placeholder="Masukkan kata sandi" required />
           </div>
-          <button type="submit" class="btn btn-primary btn-full btn-lg" id="login-submit-btn">Masuk</button>
+          <button type="submit" class="btn btn-primary btn-full btn-lg" id="login-submit-btn" disabled>Masuk</button>
           <button type="button" class="btn btn-secondary btn-full" id="login-demo-btn" style="margin-top:10px;">Coba Akun Demo</button>
         </form>
 
@@ -71,7 +71,7 @@
             <label for="reg-password">Kata Sandi (min. 6 huruf/angka)</label>
             <input id="reg-password" class="login-input" type="password" placeholder="Buat kata sandi" required />
           </div>
-          <button type="submit" class="btn btn-primary btn-full btn-lg" id="reg-submit-btn">Daftar &amp; Masuk</button>
+          <button type="submit" class="btn btn-primary btn-full btn-lg" id="reg-submit-btn" disabled>Daftar &amp; Masuk</button>
         </form>
 
         <div class="login-hint" id="auth-hint">
@@ -195,15 +195,16 @@
                 <button type="button" class="btn btn-primary" data-jump="settings" style="white-space:nowrap;">Pengaturan Alat</button>
               </div>
 
-              <!-- Status Kotak Singkat -->
+              <!-- Status Kotak Singkat + Tombol Notifikasi HP -->
               <div class="pixel-status ps-ok clean-status-bar" id="pixel-status-card" role="status">
                 <div>
                   <div class="pixel-title" id="pixel-title">Kotak Sedang Kosong</div>
                   <div class="pixel-sub" id="pixel-sub">Alat siap memantau paket yang masuk.</div>
                 </div>
+                <button type="button" class="btn btn-secondary notif-opt-btn" id="btn-enable-notif" style="display:none; white-space:nowrap; padding:8px 12px; font-size:12px;">Aktifkan Notifikasi</button>
               </div>
 
-              <!-- KARTU UTAMA: FOTO KAMERA KOTAK -->
+              <!-- KARTU UTAMA: FOTO KAMERA KOTAK (PORTRAIT 3:4 SESUAI OV7670) -->
               <div class="card hero-cam-card">
                 <div class="sec-head" style="flex-wrap:wrap; gap:8px;">
                   <div>
@@ -212,40 +213,44 @@
                   </div>
                 </div>
 
-                <div class="cam-preview cam-preview-hero" id="ov7670-preview">
-                  <div class="cam-overlay-top">
-                    <span class="cam-live-dot" id="cam-mode-badge">KAMERA KOTAK</span>
-                    <div class="cam-top-right">
-                      <button type="button" class="cam-rot-btn" id="btn-quick-rotate" title="Putar arah foto 90 derajat">Putar 90°</button>
-                      <span class="cam-time-pill mono" id="cam-clock">SIAGA</span>
+                <div class="cam-portrait-layout">
+                  <div class="cam-preview cam-preview-portrait" id="ov7670-preview">
+                    <div class="cam-overlay-top">
+                      <span class="cam-live-dot" id="cam-mode-badge">3:4</span>
+                      <div class="cam-top-right">
+                        <button type="button" class="cam-rot-btn" id="btn-quick-rotate" title="Putar arah foto 90 derajat">Putar 90°</button>
+                        <span class="cam-time-pill mono" id="cam-clock">SIAGA</span>
+                      </div>
+                    </div>
+                    <div id="cam-scene-svg" class="cam-stage"></div>
+                    <div class="cam-flash" id="cam-flash"></div>
+                    <div class="cam-box-tag">
+                      <span id="cam-detect-label">Area kotak kosong</span>
+                      <span class="mono" id="cam-state-label">SIAGA</span>
                     </div>
                   </div>
-                  <div id="cam-scene-svg" class="cam-stage"></div>
-                  <div class="cam-flash" id="cam-flash"></div>
-                  <div class="cam-box-tag">
-                    <span id="cam-detect-label">Area kotak masih kosong</span>
-                    <span class="mono" id="cam-state-label">SIAGA</span>
-                  </div>
-                </div>
 
-                <!-- Hasil Pengecekan + 2 Tombol Utama -->
-                <div class="ai-hero-panel" id="ai-verdict-box">
-                  <div class="ai-hero-label">Hasil Pengecekan Foto</div>
-                  <div class="ai-hero-reason" id="ai-reason-line">Sistem mengenali kardus paket, bungkus belanja, dan kantong makanan.</div>
-
-                  <div class="cam-main-actions">
-                    <button type="button" class="btn btn-primary" id="btn-snap-cam">Ambil Foto</button>
-                    <button type="button" class="btn btn-secondary" id="btn-test-ai">Cek Foto dari HP</button>
-                    <input type="file" id="ai-upload-input" accept="image/*" style="display:none;" />
-                  </div>
-
-                  <div class="ai-feedback-bar">
-                    <span class="ai-fb-ask">Hasil kurang tepat?</span>
-                    <div class="ai-fb-btns">
-                      <button type="button" class="mini-pill-btn green" id="btn-train-pkg">Ini Paket</button>
-                      <button type="button" class="mini-pill-btn amber" id="btn-train-nonpkg">Bukan Paket</button>
+                  <!-- Panel Hasil Pengecekan + Tombol Aksi di Kanan Foto Portrait -->
+                  <div class="ai-hero-panel ai-portrait-side" id="ai-verdict-box">
+                    <div>
+                      <div class="ai-hero-label">Hasil Pengecekan Foto</div>
+                      <div class="ai-hero-reason" id="ai-reason-line">Sistem mengenali kardus paket, bungkus belanja, dan kantong makanan.</div>
                     </div>
-                    <span class="ai-train-foot" id="ai-train-count">0 koreksi tersimpan</span>
+
+                    <div class="cam-main-actions">
+                      <button type="button" class="btn btn-primary" id="btn-snap-cam" disabled>Ambil Foto</button>
+                      <button type="button" class="btn btn-secondary" id="btn-test-ai">Cek Foto dari HP</button>
+                      <input type="file" id="ai-upload-input" accept="image/*" style="display:none;" />
+                    </div>
+
+                    <div class="ai-feedback-bar">
+                      <span class="ai-fb-ask">Hasil kurang tepat?</span>
+                      <div class="ai-fb-btns">
+                        <button type="button" class="mini-pill-btn green" id="btn-train-pkg" disabled>Ini Paket</button>
+                        <button type="button" class="mini-pill-btn amber" id="btn-train-nonpkg" disabled>Bukan Paket</button>
+                      </div>
+                      <span class="ai-train-foot" id="ai-train-count">0 koreksi tersimpan</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -420,10 +425,10 @@
                 </div>
 
                 <div class="track-action-row">
-                  <button type="button" class="btn btn-primary" id="btn-sync-api">Perbarui Status</button>
-                  <button type="button" class="btn btn-secondary" id="btn-cek-resi">Buka Web Kurir</button>
+                  <button type="button" class="btn btn-primary" id="btn-sync-api" disabled>Perbarui Status</button>
+                  <button type="button" class="btn btn-secondary" id="btn-cek-resi" disabled>Buka Web Kurir</button>
                   <button type="button" class="btn btn-secondary" id="btn-open-share" style="display:none;">Buka Peta Kurir</button>
-                  <button type="button" class="btn btn-solid-green" id="btn-mark-arrived">Tandai Tiba</button>
+                  <button type="button" class="btn btn-solid-green" id="btn-mark-arrived" disabled>Tandai Tiba</button>
                 </div>
 
                 <div class="track-history-box" id="track-history-box" style="display:none;">
@@ -431,19 +436,8 @@
                   <div class="track-history-list" id="track-history-list"></div>
                 </div>
 
-                <details class="bb-key-box" id="bb-key-details">
-                  <summary>Atur Lacak Resi Otomatis (BinderByte Gratis) <span class="pill pill-info" id="bb-key-status">Opsional</span></summary>
-                  <p class="row-sub" style="margin:8px 0 10px;">
-                    Daftar gratis di <a href="https://binderbyte.com" target="_blank" rel="noopener" style="color:#1668FF; font-weight:700;">binderbyte.com</a> lalu tempel kuncinya di sini supaya status Shopee, JNE, dan J&amp;T terisi otomatis.
-                  </p>
-                  <div class="bb-key-row">
-                    <input id="bb-key-input" class="tf-input mono" type="password" placeholder="Tempel API Key BinderByte..." />
-                    <button type="button" class="btn btn-primary" id="btn-save-bb-key" style="padding:10px 14px; font-size:13px;">Simpan</button>
-                  </div>
-                </details>
-
                 <div class="notice-note" id="track-api-note" style="margin-top:10px;">
-                  Masukkan nomor resi atau nama pesanan makanan di kanan untuk mulai melacak.
+                  Masukkan nomor resi atau nama pesanan makanan di kanan untuk mulai melacak otomatis di peta.
                 </div>
               </div>
 
@@ -528,7 +522,7 @@
                     <label for="tf-share-url">Link Lacak Ojol (Opsional)</label>
                     <input id="tf-share-url" class="tf-input" type="url" placeholder="Tempel link share GoFood/GrabFood kalau ada" />
                   </div>
-                  <button type="submit" class="btn btn-primary btn-full">Tambah ke Daftar</button>
+                  <button type="submit" class="btn btn-primary btn-full" id="track-add-submit" disabled>Tambah ke Daftar</button>
                 </form>
               </div>
             </div>
@@ -544,13 +538,13 @@
                   <h3 class="sec-title">Model 3D Alat PaketProof</h3>
                   <p class="row-sub" style="margin:2px 0 0;">Geser layar untuk memutar model 3D, atau tekan Lihat Isi untuk melihat susunan di dalam casing.</p>
                 </div>
-                <span class="pill pill-info">12,8 x 10,4 x 10 cm</span>
+                <span class="pill pill-info">11,4 x 8,8 x 4,6 cm</span>
               </div>
               <div id="full-3d-host" class="full-3d-host">
                 <div class="twin-wrap twin-wrap-full" id="twin-wrap">
                   <div class="twin-hud-top">
                     <span class="hud-pill mono" id="twin-dist-hud">Alat Belum Terhubung</span>
-                    <span class="hud-pill" id="twin-cam-hud">Kamera 45° · Sensor 55°</span>
+                    <span class="hud-pill" id="twin-cam-hud">Kamera 45° · Sensor 90°</span>
                   </div>
                   <div class="twin-canvas" id="twin-3d-mount"></div>
                   <div class="twin-hud-bottom">
@@ -567,11 +561,11 @@
                 <div class="sec-head">
                   <h3 class="sec-title">Ukuran &amp; Bagian Alat</h3>
                 </div>
-                <div class="kv-row"><span class="kv-key">Casing 3D</span><span class="kv-val mono">12,8 x 10,4 x 10 cm (PETG Putih)</span></div>
+                <div class="kv-row"><span class="kv-key">Casing 3D</span><span class="kv-val mono">114 x 88 x 46 mm (PETG Putih)</span></div>
                 <div class="kv-row"><span class="kv-key">Cara Pasang</span><span class="kv-val">Tempel Double Tape 3M VHB</span></div>
-                <div class="kv-row"><span class="kv-key">Kamera</span><span class="kv-val">OV7670 Miring 45° + Pengunci Klik</span></div>
-                <div class="kv-row"><span class="kv-key">Sensor Jarak</span><span class="kv-val">HC-SR04 Miring 55° ke Depan</span></div>
-                <div class="kv-row"><span class="kv-key">Tutup &amp; Alarm</span><span class="kv-val">8 Pengunci Siku + Buzzer Depan</span></div>
+                <div class="kv-row"><span class="kv-key">Kamera</span><span class="kv-val">OV7670 Miring 45° + Klem Depan</span></div>
+                <div class="kv-row"><span class="kv-key">Sensor Jarak</span><span class="kv-val">HC-SR04 Lurus 90° ke Bawah</span></div>
+                <div class="kv-row"><span class="kv-key">Alarm</span><span class="kv-val">Active Buzzer 12 mm (Depan)</span></div>
               </div>
 
               <div class="card">
@@ -676,15 +670,6 @@
                 <div class="kv-row"><span class="kv-key">Database Cloud</span><span class="kv-val mono" id="set-db-status">Mengecek...</span></div>
                 <div class="kv-row"><span class="kv-key">Kamera</span><span class="kv-val mono" id="set-cam">OV7670 (45°)</span></div>
                 <div class="kv-row"><span class="kv-key">Koreksi AI</span><span class="kv-val mono" id="set-train-samples">0 contoh</span></div>
-              </details>
-
-              <details class="bb-key-box" style="margin-top:10px;">
-                <summary>Ganti Kunci Cloud AI (Opsional)</summary>
-                <p class="row-sub" style="margin:8px 0 8px;">Kunci bawaan sudah aktif. Isi kolom ini hanya jika ingin memakai akun Arilo lain.</p>
-                <div class="bb-key-row">
-                  <input id="arilo-key-input" class="tf-input mono" type="password" placeholder="arilo_..." />
-                  <button type="button" class="btn btn-primary" id="btn-save-arilo-key" style="padding:9px 14px; font-size:12.5px;">Simpan</button>
-                </div>
               </details>
             </div>
           </div>

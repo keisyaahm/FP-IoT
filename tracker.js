@@ -357,9 +357,17 @@
 
       document.querySelectorAll('#track-stage-row .stage-btn').forEach(btn => {
         const s = Number(btn.dataset.stage);
+        btn.disabled = false;
         btn.classList.toggle('active', s === p.stage);
         btn.classList.toggle('done', s < p.stage);
       });
+
+      const syncBtn = document.getElementById('btn-sync-api');
+      const cekBtn = document.getElementById('btn-cek-resi');
+      const arrBtn = document.getElementById('btn-mark-arrived');
+      if (syncBtn && !syncBtn.dataset.loading) syncBtn.disabled = false;
+      if (cekBtn) cekBtn.disabled = false;
+      if (arrBtn) arrBtn.disabled = p.stage >= 4;
 
       if (shareBtn) {
         shareBtn.style.display = p.shareUrl ? 'inline-flex' : 'none';
@@ -389,8 +397,15 @@
         pillEl.textContent = 'Kosong';
       }
       document.querySelectorAll('#track-stage-row .stage-btn').forEach(btn => {
+        btn.disabled = true;
         btn.classList.remove('active', 'done');
       });
+      const syncBtn = document.getElementById('btn-sync-api');
+      const cekBtn = document.getElementById('btn-cek-resi');
+      const arrBtn = document.getElementById('btn-mark-arrived');
+      if (syncBtn) syncBtn.disabled = true;
+      if (cekBtn) cekBtn.disabled = true;
+      if (arrBtn) arrBtn.disabled = true;
       if (shareBtn) shareBtn.style.display = 'none';
       if (histBox) histBox.style.display = 'none';
     }
@@ -496,27 +511,23 @@
       return;
     }
 
-    const savedKey = getSavedBbKey();
     if (syncBtn) {
+      syncBtn.dataset.loading = '1';
       syncBtn.disabled = true;
-      syncBtn.textContent = 'Melacak Resi...';
+      syncBtn.textContent = 'Memperbarui...';
     }
 
     try {
       const r = await fetch(getTrackEndpoint(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ courier: p.courier, awb: p.awb, key: savedKey })
+        body: JSON.stringify({ courier: p.courier, awb: p.awb })
       });
       const j = await r.json();
 
       if (!r.ok || !j.ok) {
-        if (j && j.needs_key) {
-          const det = document.getElementById('bb-key-details');
-          if (det) det.open = true;
-        }
-        if (noteEl) noteEl.textContent = (j && j.error) || 'Resi belum bisa ditarik otomatis. Gunakan tombol Cek Resi Resmi (Gratis).';
-        if (typeof showToast === 'function') showToast((j && j.error) || 'Isi API Key gratis BinderByte atau klik Cek Resi Resmi.', 'info');
+        if (noteEl) noteEl.textContent = (j && j.error) || 'Status resi belum ditemukan. Coba cek lewat tombol Buka Web Kurir.';
+        if (typeof showToast === 'function') showToast((j && j.error) || 'Resi belum ditemukan. Coba tombol Buka Web Kurir.', 'info');
         return;
       }
 
@@ -555,8 +566,9 @@
       if (typeof showToast === 'function') showToast('Gagal menghubungi layanan lacak. Coba tombol Cek Resi Resmi.', 'error');
     } finally {
       if (syncBtn) {
-        syncBtn.disabled = false;
-        syncBtn.textContent = 'Lacak Resi Real-Time';
+        delete syncBtn.dataset.loading;
+        syncBtn.disabled = !getSelected();
+        syncBtn.textContent = 'Perbarui Status';
       }
     }
   }
@@ -645,6 +657,17 @@
     }
 
     const form = document.getElementById('track-add-form');
+    const nameIn = document.getElementById('tf-name');
+    const submitBtn = document.getElementById('track-add-submit');
+    function syncTrackFormBtn() {
+      if (!submitBtn) return;
+      const ok = Boolean((nameIn && nameIn.value.trim().length >= 2) && (awbInput && awbInput.value.trim().length >= 3));
+      submitBtn.disabled = !ok;
+    }
+    if (nameIn) nameIn.addEventListener('input', syncTrackFormBtn);
+    if (awbInput) awbInput.addEventListener('input', syncTrackFormBtn);
+    syncTrackFormBtn();
+
     if (form) {
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -679,12 +702,13 @@
         saveParcels(newItem);
         form.reset();
         document.getElementById('tf-origin').value = 'Jakarta';
+        syncTrackFormBtn();
         renderUI();
         renderMapForParcel(newItem);
-        if (typeof showToast === 'function') showToast(`"${name}" ditambahkan ke peta lacak.`, 'success');
+        if (typeof showToast === 'function') showToast(`"${name}" ditambahkan ke daftar.`, 'success');
 
-        // If user already saved their free BinderByte key and it's a courier parcel, auto-fetch real tracking immediately!
-        if (getSavedBbKey() && !['gofood', 'grabfood', 'shopeefood'].includes(courier)) {
+        // Automatically fetch live tracking from server-configured BinderByte for courier parcels
+        if (!['gofood', 'grabfood', 'shopeefood'].includes(courier)) {
           syncWithApi();
         }
       });

@@ -3839,3 +3839,177 @@ html, body {
     height: 380px !important;
   }
 }
+
+
+/* ============================================================================
+   3:4 Portrait Camera Card + Clear Disabled States + Mobile Responsive Polish
+   ============================================================================ */
+.cam-portrait-layout {
+  display: grid;
+  grid-template-columns: 255px minmax(0, 1fr);
+  gap: 18px;
+  align-items: stretch;
+  margin-top: 12px;
+}
+
+.cam-preview-portrait {
+  width: 100% !important;
+  height: auto !important;
+  aspect-ratio: 3 / 4 !important;
+  border-radius: 18px !important;
+  background: radial-gradient(circle at center, #182235 0%, #0B1220 100%) !important;
+  border: 2px solid #DCE8FA !important;
+  box-shadow: 0 10px 26px rgba(24, 32, 50, 0.09);
+  margin-top: 0 !important;
+}
+
+.cam-preview-portrait .cam-photo {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  object-position: center !important;
+  transition: transform 0.2s ease;
+}
+
+.ai-portrait-side {
+  margin-top: 0 !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px !important;
+}
+
+.ai-portrait-side .cam-main-actions {
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-top: 0;
+}
+
+.ai-portrait-side .ai-feedback-bar {
+  margin-top: auto;
+}
+
+.clean-status-bar {
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Clear, unmistakable disabled state for ALL buttons */
+.btn:disabled,
+.btn[disabled],
+.mini-pill-btn:disabled,
+.stage-btn:disabled,
+.link-btn:disabled {
+  opacity: 0.45 !important;
+  cursor: not-allowed !important;
+  filter: grayscale(0.45);
+  box-shadow: none !important;
+  transform: none !important;
+}
+.btn-primary:disabled,
+.btn-solid-green:disabled,
+.btn-active-on:disabled {
+  background: #CBD5E1 !important;
+  border-color: #CBD5E1 !important;
+  color: #64748B !important;
+}
+.btn-secondary:disabled,
+.mini-pill-btn:disabled,
+.stage-btn:disabled {
+  background: #F1F5F9 !important;
+  border-color: #E2E8F0 !important;
+  color: #94A3B8 !important;
+}
+
+/* Mobile & Tablet Responsive Refinement */
+@media (max-width: 900px) {
+  .cam-portrait-layout {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .cam-preview-portrait {
+    max-width: 268px;
+    margin: 0 auto !important;
+  }
+  .ai-portrait-side .cam-main-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .clean-status-bar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .notif-opt-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .stat-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  .stat-grid-3 .stat-tile {
+    padding: 12px 10px;
+  }
+  .stat-grid-3 .stat-val {
+    font-size: 16px;
+  }
+  .stat-grid-3 .stat-lbl {
+    font-size: 11.5px;
+  }
+  .mobile-nav {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.08);
+  }
+  .login-split {
+    grid-template-columns: 1fr !important;
+    max-height: 92vh;
+    overflow-y: auto;
+    margin: 12px;
+  }
+  .login-right {
+    display: none !important;
+  }
+  .login-left {
+    padding: 24px 20px !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar {
+    padding: 12px 14px;
+  }
+  .mobile-brand {
+    display: block;
+    font-size: 13px;
+    margin-bottom: 2px;
+  }
+  .content {
+    padding: 12px 12px 88px;
+  }
+  .card {
+    padding: 15px 14px;
+    border-radius: 16px;
+  }
+  .cam-preview-portrait {
+    max-width: 240px;
+  }
+  .ai-portrait-side .cam-main-actions {
+    grid-template-columns: 1fr;
+  }
+  .stat-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+  .stat-grid-3 .stat-top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .scenic-right-panel {
+    padding: 16px 14px;
+    border-radius: 18px;
+  }
+  .track-action-row {
+    grid-template-columns: 1fr !important;
+  }
+}

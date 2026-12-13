@@ -40,6 +40,8 @@
   let cloudPollTimer = null;
   let lastPhotoSeen = '';
   let lastCloudPhotoId = 0;
+  let lastNotifiedEspState = '';
+  let wasLiveBefore = false;
 
   const loginOverlay = document.getElementById('login-overlay');
   const loginForm = document.getElementById('login-form');
@@ -537,6 +539,22 @@
       if (Array.isArray(data.logs) && data.logs.length > 0) {
         state.activities = data.logs;
       }
+
+      // Live push notification when real ESP32 state transitions (paket hilang/alarm atau paket masuk)
+      if (lastNotifiedEspState && lastNotifiedEspState !== es) {
+        if (es === 'ALARM' && typeof addNotif === 'function') {
+          addNotif('Paket Diambil Tanpa Izin!', 'Alarm di kotak berbunyi dan kamera menyimpan foto bukti.', 'pill-danger', 'Alarm');
+        } else if (es === 'PROTECTED' && typeof addNotif === 'function') {
+          addNotif('Ada Paket Baru di Kotak', 'Kamera sudah memotret dan kotak mulai menjaga paket Anda.', 'pill-parcel', 'Dijaga');
+        }
+      }
+      lastNotifiedEspState = es;
+      wasLiveBefore = true;
+    } else if (wasLiveBefore) {
+      wasLiveBefore = false;
+      if (typeof addNotif === 'function') {
+        addNotif('Koneksi Kotak Terputus', 'Alat tidak merespons. Cek listrik atau Wi-Fi kotak paket Anda.', 'pill-danger', 'Terputus');
+      }
     }
     if (typeof render === 'function') render();
   }
@@ -973,11 +991,47 @@
     });
   }
 
+  // Disabled state validation for Login, Register, and Edit Profile forms
+  function syncAuthFormButtons() {
+    const lBtn = document.getElementById('login-submit-btn');
+    if (lBtn) {
+      const ok = Boolean((userIn && userIn.value.trim().length >= 2) && (passIn && passIn.value.length >= 1));
+      lBtn.disabled = !ok;
+    }
+    const rBtn = document.getElementById('reg-submit-btn');
+    if (rBtn) {
+      const rn = document.getElementById('reg-name');
+      const ru = document.getElementById('reg-username');
+      const rp = document.getElementById('reg-pin');
+      const rpw = document.getElementById('reg-password');
+      const ok = Boolean(
+        rn && rn.value.trim().length >= 2 &&
+        ru && ru.value.trim().length >= 3 &&
+        rp && /^\d{4}$/.test(rp.value.trim()) &&
+        rpw && rpw.value.length >= 6
+      );
+      rBtn.disabled = !ok;
+    }
+    const pBtn = document.getElementById('prof-save-btn');
+    if (pBtn) {
+      const pn = document.getElementById('prof-name');
+      const pp = document.getElementById('prof-pin');
+      const ok = Boolean(pn && pn.value.trim().length >= 2 && pp && /^\d{4}$/.test(pp.value.trim()));
+      pBtn.disabled = !ok;
+    }
+  }
+  ['login-username', 'login-password', 'reg-name', 'reg-username', 'reg-pin', 'reg-password', 'prof-name', 'prof-pin'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', syncAuthFormButtons);
+  });
+  syncAuthFormButtons();
+
   const demoBtn = document.getElementById('login-demo-btn');
   if (demoBtn) {
     demoBtn.addEventListener('click', () => {
       userIn.value = 'keisya';
       passIn.value = 'paketproof123';
+      syncAuthFormButtons();
       if (loginForm) loginForm.requestSubmit();
     });
   }

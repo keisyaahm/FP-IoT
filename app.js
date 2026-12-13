@@ -99,7 +99,7 @@ window.ppLoadAccountMode = function (isDemo) {
 const TITLES = {
   dashboard: ['Beranda', 'Kondisi kotak paket hari ini.'],
   packages: ['Lacak Paket', 'Pantau posisi paket belanja dan pesanan makanan di peta.'],
-  twin3d: ['Model 3D', 'Bentuk casing 3D kotak paket ukuran 12,8 x 10,4 x 10 cm.'],
+  twin3d: ['Model 3D', 'Bentuk casing 3D kotak paket ukuran 114 x 88 x 46 mm.'],
   activity: ['Riwayat', 'Catatan paket masuk, izin ambil, dan bunyi alarm.'],
   notifications: ['Pemberitahuan', 'Kabar terbaru dari kotak paket Anda.'],
   settings: ['Pengaturan Alat', 'Cek kondisi koneksi, sensor jarak, kamera, dan alarm kotak.']
@@ -357,8 +357,61 @@ function addLog(title, detail, status, kind, pill) {
   }
 }
 
+const BASE_DOC_TITLE = document.title;
+let titleFlashTimer = null;
+
+function setTitleAlert(active, text) {
+  if (titleFlashTimer) { clearInterval(titleFlashTimer); titleFlashTimer = null; }
+  if (!active) {
+    document.title = BASE_DOC_TITLE;
+    return;
+  }
+  let flip = false;
+  document.title = text;
+  titleFlashTimer = setInterval(() => {
+    flip = !flip;
+    document.title = flip ? BASE_DOC_TITLE : text;
+  }, 900);
+}
+
+window.ppNotifyUser = function (title, body, urgent = false) {
+  if (urgent) {
+    playBuzzerSound(2450, 550, 3);
+    if (navigator.vibrate) {
+      try { navigator.vibrate([320, 140, 320, 140, 480]); } catch (_) {}
+    }
+    setTitleAlert(true, `⚠️ ${title}`);
+  }
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      const n = new Notification(title, {
+        body,
+        icon: 'assets/favicon.svg',
+        tag: urgent ? 'paketproof-alarm' : 'paketproof-info',
+        renotify: urgent,
+        requireInteraction: urgent
+      });
+      n.onclick = () => { try { window.focus(); n.close(); } catch (_) {} };
+    } catch (_) {}
+  }
+};
+
+function syncNotifPermissionBtn() {
+  const btn = document.getElementById('btn-enable-notif');
+  if (!btn) return;
+  if (!('Notification' in window) || Notification.permission === 'granted') {
+    btn.style.display = 'none';
+  } else if (Notification.permission === 'denied') {
+    btn.style.display = 'none';
+  } else {
+    btn.style.display = 'inline-flex';
+  }
+}
+
 function addNotif(title, detail, level, label) {
   state.notifications.unshift({ id: Date.now(), time: nowTime(), title, detail, level, label, unread: true });
+  const urgent = (level === 'pill-danger');
+  window.ppNotifyUser(title, detail, urgent);
 }
 
 function stopAuthTimer() {
@@ -487,7 +540,7 @@ function render() {
 
   const camHud = document.getElementById('twin-cam-hud');
   if (camHud) {
-    camHud.textContent = !isConn ? 'Kamera 45° · Sensor 55°' :
+    camHud.textContent = !isConn ? 'Kamera 45° · Sensor 90°' :
       state.alarmActive ? 'Alarm Bunyi' :
       state.foreignObject ? 'Bukan Paket' :
       state.packagePresent ? 'Paket Dijaga' : 'Kotak Siaga';
@@ -746,6 +799,32 @@ function render() {
   if (ss) ss.textContent = isConn ? prot : 'Belum Terhubung';
   const tb = document.getElementById('test-buzzer-btn');
   if (tb) tb.disabled = false;
+
+  // Smart Disabled States: disable buttons that should not be pressed yet
+  const snapBtn = document.getElementById('btn-snap-cam');
+  if (snapBtn) {
+    snapBtn.disabled = !isConn;
+    snapBtn.title = isConn ? 'Ambil foto baru dari kamera kotak' : 'Hubungkan kotak paket dulu untuk mengambil foto';
+  }
+  const hasVerifiablePhoto = Boolean(state.realPhotoUrl || state.packagePresent || state.foreignObject);
+  const trPkg = document.getElementById('btn-train-pkg');
+  const trNon = document.getElementById('btn-train-nonpkg');
+  if (trPkg) trPkg.disabled = !hasVerifiablePhoto || state.aiAnalyzing;
+  if (trNon) trNon.disabled = !hasVerifiablePhoto || state.aiAnalyzing;
+
+  const resetBtn = document.getElementById('ctrl-reset-btn');
+  if (resetBtn) {
+    const canReset = Boolean(state.alarmActive || state.alarmMuted || state.authStatus === 'AUTHORIZED' || state.packagePresent || state.foreignObject);
+    resetBtn.disabled = !canReset;
+  }
+  const calBtn = document.getElementById('reset-alarm-btn');
+  if (calBtn) calBtn.disabled = !isConn;
+
+  const markReadBtn = document.getElementById('mark-read-btn');
+  if (markReadBtn) markReadBtn.disabled = unread === 0;
+
+  if (!state.alarmActive) setTitleAlert(false);
+  syncNotifPermissionBtn();
 
   renderAlertAndStepper();
 
@@ -1240,9 +1319,31 @@ document.getElementById('sim-offline').addEventListener('click', toggleOffline);
 
 function syncPinInputs() {
   for (let i = 0; i < 4; i++) {
-    document.getElementById(`pin-${i + 1}`).value = pinBuffer[i] || '';
+    const el = document.getElementById(`pin-${i + 1}`);
+    if (el) el.value = pinBuffer[i] || '';
   }
+  const mc = document.getElementById('modal-confirm');
+  if (mc) mc.disabled = pinBuffer.length !== 4;
 }
+
+const btnEnableNotif = document.getElementById('btn-enable-notif');
+if (btnEnableNotif) {
+  btnEnableNotif.addEventListener('click', async () => {
+    if (!('Notification' in window)) return;
+    try {
+      const perm = await Notification.requestPermission();
+      syncNotifPermissionBtn();
+      if (perm === 'granted') {
+        showToast('Notifikasi aktif! Anda akan diberi kabar otomatis bila paket tiba atau diambil tanpa izin.', 'success');
+        window.ppNotifyUser('Notifikasi PaketProof Aktif', 'Anda akan langsung diberi tahu saat paket tiba atau diambil tanpa izin.', false);
+      } else {
+        showToast('Izin notifikasi belum diaktifkan di browser.', 'info');
+      }
+    } catch (_) {}
+  });
+}
+syncNotifPermissionBtn();
+syncPinInputs();
 
 document.querySelectorAll('#pin-keypad .key-btn').forEach(btn => {
   btn.addEventListener('click', () => {
