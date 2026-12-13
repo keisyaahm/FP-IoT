@@ -527,6 +527,9 @@ export async function ensureEspSchema(sql) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `;
+  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS live_photo_data TEXT NOT NULL DEFAULT ''`;
+  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS live_photo_time TEXT NOT NULL DEFAULT ''`;
+  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS live_photo_seq INTEGER NOT NULL DEFAULT 0`;
   espSchemaReady = true;
 }
 
@@ -691,7 +694,7 @@ export async function handleEspRequest(req, res, sql) {
           SELECT id, username, trigger_label, ai_label, is_package, confidence, reason, image, created_at
           FROM pp_photos
           WHERE (username = ${DEVICE_USERNAME} OR username = ${reqUser})
-            AND COALESCE(trigger_label, '') <> 'Kamera Live (Wi-Fi)'
+            AND COALESCE(trigger_label, '') NOT IN ('Kamera Live (Wi-Fi)', 'Otomatis setelah kalibrasi ulang')
           ORDER BY id DESC
           LIMIT ${limit}
         `
@@ -699,7 +702,7 @@ export async function handleEspRequest(req, res, sql) {
           SELECT id, username, trigger_label, ai_label, is_package, confidence, reason, image, created_at
           FROM pp_photos
           WHERE username = ${DEVICE_USERNAME}
-            AND COALESCE(trigger_label, '') <> 'Kamera Live (Wi-Fi)'
+            AND COALESCE(trigger_label, '') NOT IN ('Kamera Live (Wi-Fi)', 'Otomatis setelah kalibrasi ulang')
           ORDER BY id DESC
           LIMIT ${limit}
         `;
@@ -725,6 +728,7 @@ export async function handleEspRequest(req, res, sql) {
   // Ensure a baseline device row exists so config updates before first telemetry work cleanly
   if (req.method === "GET" && action === "status") {
     const sincePhotoId = Number(req.query?.since_photo_id || 0);
+    const sinceLiveSeq = Number(req.query?.since_live_seq || 0);
     const [dev] = await sql`SELECT * FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1`;
     const logs = await sql`
       SELECT time_label AS time, title, detail, distance, status, kind, pill
@@ -780,6 +784,7 @@ export async function handleEspRequest(req, res, sql) {
     const updatedMs = dev.updated_at ? new Date(dev.updated_at).getTime() : 0;
     const connected = updatedMs > 0 && Date.now() - updatedMs <= 25000;
     const lastPhotoId = Number(dev.last_photo_id || 0);
+    const livePhotoSeq = Number(dev.live_photo_seq || 0);
 
     let lastPhotoData = "";
     if (lastPhotoId > 0 && lastPhotoId !== sincePhotoId) {
@@ -788,6 +793,7 @@ export async function handleEspRequest(req, res, sql) {
       `;
       if (photoRow?.image) lastPhotoData = photoRow.image;
     }
+    const livePhotoData = livePhotoSeq > 0 && livePhotoSeq !== sinceLiveSeq ? (dev.live_photo_data || "") : "";
 
     return res.status(200).json({
       ok: true,
@@ -813,6 +819,9 @@ export async function handleEspRequest(req, res, sql) {
         last_photo_id: lastPhotoId,
         last_photo_data: lastPhotoData,
         last_photo_time: dev.last_photo_time || "",
+        live_photo_seq: livePhotoSeq,
+        live_photo_data: livePhotoData,
+        live_photo_time: dev.live_photo_time || "",
         last_photo_trigger: dev.last_photo_trigger || "Menunggu snapshot OV7670",
         ai: {
           ok: dev.ai_ok !== false,
@@ -957,64 +966,49 @@ export async function handleEspRequest(req, res, sql) {
     const timeStr = nowWibTime();
     const distStr = fmtDist(dev?.dist, dev?.baseline, dev?.sensor_ok);
 
-    if (triggerCode === "L") {
-      // Fast Live Camera frame: skip slow VLM AI and skip activity log spam
-      const [photoIns] = await sql`
-        INSERT INTO pp_photos (username, trigger_label, ai_label, is_package, confidence, reason, image)
-        VALUES (${DEVICE_USERNAME}, ${trigText}, ${"Kamera Live"}, ${null}, ${0}, ${"Tampilan live kamera OV7670 via Wi-Fi."}, ${dataUrl})
-        RETURNING id
-      `;
-      const photoId = Number(photoIns?.id || 0);
-      await sql`
-        DELETE FROM pp_photos WHERE username = ${DEVICE_USERNAME}
-        AND id NOT IN (SELECT id FROM pp_photos WHERE username = ${DEVICE_USERNAME} ORDER BY id DESC LIMIT 30)
-      `;
+    if (triggerCode === "L" || triggerCode === "K") {
+      // Live CCTV stream ('L') & Kalibrasi ('K'): update tampilan live saja di pp_esp_state, TIDAK masuk ke pp_photos (Riwayat)!
+      const forcedState = triggerCode === "K" ? "STANDBY" : null;
       await sql`
         INSERT INTO pp_esp_state (
-          device_id, repaired_pct, last_photo_id, last_photo_trigger, last_photo_time, updated_at
+          device_id, esp_state, repaired_pct, live_photo_data, live_photo_time, live_photo_seq, updated_at
         ) VALUES (
-          ${deviceId}, ${decoded.repairedPct}, ${photoId}, ${trigText}, ${timeStr}, NOW()
+          ${deviceId}, ${forcedState || "STANDBY"}, ${decoded.repairedPct}, ${aiDataUrl}, ${timeStr}, 1, NOW()
         )
         ON CONFLICT (device_id) DO UPDATE SET
+          esp_state = COALESCE(${forcedState}, pp_esp_state.esp_state),
           repaired_pct = EXCLUDED.repaired_pct,
-          last_photo_id = EXCLUDED.last_photo_id,
-          last_photo_trigger = EXCLUDED.last_photo_trigger,
-          last_photo_time = EXCLUDED.last_photo_time,
+          live_photo_data = EXCLUDED.live_photo_data,
+          live_photo_time = EXCLUDED.live_photo_time,
+          live_photo_seq = COALESCE(pp_esp_state.live_photo_seq, 0) + 1,
           updated_at = NOW()
       `;
       return res.status(200).json({
         ok: true,
-        verdict: "L",
+        verdict: triggerCode,
         live: true,
-        photo_id: photoId,
         repaired_pct: decoded.repairedPct,
       });
     }
 
-    if (triggerCode === "T" || triggerCode === "P" || triggerCode === "K" || triggerCode === "G") {
+    if (triggerCode === "T" || triggerCode === "P" || triggerCode === "G") {
       const evTitle =
         triggerCode === "T" ? "Bukti Foto Pengambilan Tanpa Izin!" :
         triggerCode === "G" ? "Paket Bergeser di Kotak" :
-        triggerCode === "P" ? "Bukti Foto Pengambilan Sah" :
-        "Kalibrasi Selesai (Kotak Siaga)";
+        "Bukti Foto Pengambilan Sah";
       const evStatus =
         triggerCode === "T" ? "ALARM!" :
         triggerCode === "G" ? "Bergeser" :
-        triggerCode === "P" ? "Diambil Sah" :
-        "Siaga";
+        "Diambil Sah";
       const evPill =
         triggerCode === "T" ? "pill-danger" :
         triggerCode === "G" ? "pill-warn" :
-        triggerCode === "P" ? "pill-safe" :
-        "pill-info";
+        "pill-safe";
       const evKind =
         triggerCode === "T" ? "alert" :
         triggerCode === "P" ? "auth" :
         "detect";
-      const forcedState =
-        triggerCode === "T" ? "ALARM" :
-        triggerCode === "K" ? "STANDBY" :
-        null;
+      const forcedState = triggerCode === "T" ? "ALARM" : null;
 
       const [photoIns] = await sql`
         INSERT INTO pp_photos (username, trigger_label, ai_label, is_package, confidence, reason, image)

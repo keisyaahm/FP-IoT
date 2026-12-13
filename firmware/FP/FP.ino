@@ -54,8 +54,7 @@ const float GERAK_TOLERANSI_CM         = 10.0;  // Tidak perlu tunggu diam lama
 const unsigned long STABIL_MS          = 120;   // INSTAN: begitu benda terdeteksi (~0.12 dtk) langsung jepret foto!
 const unsigned long HILANG_DEBOUNCE_MS = 100;   // INSTAN: begitu paket diangkat (~0.1 dtk) langsung bunyi alarm 25 detik!
 const unsigned long GESER_COOLDOWN_MS  = 3500;  // Jeda antar foto paket bergeser agar tidak spam
-const unsigned long LIVE_INTERVAL_MS   = 2200;  // Interval frame Mode Live (~2.2 detik/frame via Wi-Fi)
-const unsigned long LIVE_AUTO_STOP_MS  = 180000;// Auto-mati Mode Live setelah 3 menit agar hemat kuota
+const unsigned long LIVE_INTERVAL_MS   = 1200;  // CCTV Live nyala terus tiap ~1.2 detik via Wi-Fi
 const unsigned long VERIFY_TIMEOUT_MS  = 6000;  // Maksimal 6 dtk tunggu AI, setelah itu otomatis aktifkan proteksi
 const unsigned long IZIN_TIMEOUT_MS    = 60000;
 const unsigned long ALARM_DURASI_MS    = 25000; // Alarm nyaring penuh 25 detik!
@@ -88,7 +87,7 @@ unsigned long waktuLiveFrame       = 0;
 unsigned long waktuTelemetry       = 0;
 unsigned long waktuCloudTelemetry  = 0;
 bool trackingHilang                = false;
-bool liveStreamOn                  = false;
+bool liveStreamOn                  = true;  // Default ON: kamera selalu live terus seperti CCTV!
 bool cloudTelemetryDirty           = false;
 bool cameraReady                   = false;
 
@@ -529,7 +528,7 @@ char cloudUploadCurrentFrame(char triggerCode) {
 
   WiFiClientSecure client;
   client.setInsecure();
-  client.setTimeout((triggerCode == 'A' || triggerCode == 'M') ? 22 : 10);
+  client.setTimeout((triggerCode == 'A' || triggerCode == 'M') ? 22 : (triggerCode == 'L' ? 4 : 10));
   if (!client.connect(CLOUD_HOST, CLOUD_PORT)) {
     return 0;
   }
@@ -573,7 +572,7 @@ char cloudUploadCurrentFrame(char triggerCode) {
     client,
     respBody,
     sizeof(respBody),
-    (triggerCode == 'A' || triggerCode == 'M') ? 22000 : 10000
+    (triggerCode == 'A' || triggerCode == 'M') ? 22000 : (triggerCode == 'L' ? 4000 : 10000)
   );
   client.stop();
 
@@ -665,8 +664,8 @@ void cloudSendTelemetryAndPoll(float jarak) {
 
 void captureAndDispatchFrame(char triggerCode, float jarakSekarang) {
   bool sccbOk = camera->checkAndEnsureMode(true);
-  // Mode Live pakai 2 frame agar gesit (~2 dtk); mode event/foto pakai 5 frame agar AEC/AGC benar-benar stabil
-  int settleFrames = (triggerCode == 'L') ? 2 : 5;
+  // Mode CCTV Live pakai 1 frame cepat agar mulus terus; foto penting (Masuk/Geser/Hilang/Manual) pakai 5 frame settle AEC/AGC
+  int settleFrames = (triggerCode == 'L') ? 1 : 5;
   bool frameOk = false;
   for (int f = 0; f < settleFrames; f++) {
     tickAlarmSiren();
@@ -749,7 +748,6 @@ void executeCommandChar(char cmd, float jarakSekarang) {
     }
   } else if (cmd == 'k' || cmd == 'K') {
     buzzerOff();
-    liveStreamOn = false;
     if (!ultrasonicFound) {
       deteksiPinUltrasonik();
     }
@@ -928,15 +926,11 @@ void loop() {
         break;
     }
 
-    // Mode Kamera Live: kirim frame baru otomatis setiap ~2.2 detik tanpa mengganggu deteksi paket/alarm
-    if (liveStreamOn) {
-      if (sekarang - waktuLiveMulai >= LIVE_AUTO_STOP_MS) {
-        liveStreamOn = false;
-      } else if (currentState != STATE_DETECTING && currentState != STATE_ALARM &&
-                 (waktuLiveFrame == 0 || (sekarang - waktuLiveFrame >= LIVE_INTERVAL_MS))) {
-        waktuLiveFrame = sekarang;
-        captureAndDispatchFrame('L', jarak);
-      }
+    // Kamera CCTV Live: nyala terus tiap ~1.2 detik (hanya update tampilan live, tidak masuk Riwayat user)
+    if (liveStreamOn && currentState != STATE_DETECTING && currentState != STATE_ALARM &&
+        (waktuLiveFrame == 0 || (sekarang - waktuLiveFrame >= LIVE_INTERVAL_MS))) {
+      waktuLiveFrame = sekarang;
+      captureAndDispatchFrame('L', jarak);
     }
   }
 

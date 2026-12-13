@@ -40,6 +40,7 @@
   let cloudPollTimer = null;
   let lastPhotoSeen = '';
   let lastCloudPhotoId = 0;
+  let lastLiveSeq = 0;
   let lastNotifiedEspState = '';
   let wasLiveBefore = false;
 
@@ -478,8 +479,15 @@
         state.lastPhotoTime = data.last_photo_time || nowTime();
         state.lastPhotoTrigger = data.last_photo_trigger || 'Snapshot OV7670 (Wi-Fi)';
         if (typeof triggerCameraFlash === 'function') triggerCameraFlash();
-        if (state.lastPhotoTrigger !== 'Kamera Live (Wi-Fi)' && typeof loadPhotoHistory === 'function') {
-          loadPhotoHistory();
+        if (typeof loadPhotoHistory === 'function') loadPhotoHistory();
+      } else if (data.live_photo_seq && data.live_photo_seq !== lastLiveSeq && data.live_photo_data) {
+        lastLiveSeq = data.live_photo_seq;
+        if (state.liveCamOn !== false) {
+          state.realPhotoUrl = data.live_photo_data;
+          state.lastPhotoTime = data.live_photo_time || nowTime();
+          if (!state.lastPhotoTrigger || state.lastPhotoTrigger === 'Menunggu snapshot OV7670') {
+            state.lastPhotoTrigger = 'Kamera CCTV Live (Wi-Fi)';
+          }
         }
       }
     } else if (data.last_photo_url && data.last_photo_url !== lastPhotoSeen) {
@@ -587,7 +595,7 @@
   async function pollCloudEspStatus() {
     if (backendAvailable || !neonAvailable || !authToken) return;
     try {
-      const r = await fetch(`/api/esp?action=status&since_photo_id=${lastCloudPhotoId}`, { cache: 'no-store' });
+      const r = await fetch(`/api/esp?action=status&since_photo_id=${lastCloudPhotoId}&since_live_seq=${lastLiveSeq}`, { cache: 'no-store' });
       const j = await r.json();
       if (j.ok && j.data) mapEspStateToUI(j.data);
     } catch (_) {}
@@ -596,7 +604,7 @@
   function startCloudEspPolling() {
     if (cloudPollTimer) clearInterval(cloudPollTimer);
     pollCloudEspStatus();
-    cloudPollTimer = setInterval(pollCloudEspStatus, 900);
+    cloudPollTimer = setInterval(pollCloudEspStatus, 750);
   }
 
   async function sendEspCommand(cmd, note) {
@@ -1105,11 +1113,11 @@
   if (btnLive) {
     btnLive.addEventListener('click', () => {
       if (!(serialConnected || cloudEspOnline)) return;
-      state.liveCamOn = !state.liveCamOn;
+      state.liveCamOn = (state.liveCamOn === false) ? true : false;
       if (state.liveCamOn) {
-        sendEspCommand('L', 'Mode Live kamera OV7670 diaktifkan (~2 dtk/frame)');
+        sendEspCommand('L', 'Mode Live CCTV kamera OV7670 dinyalakan');
       } else {
-        sendEspCommand('S', 'Mode Live kamera dimatikan');
+        sendEspCommand('S', 'Mode Live CCTV kamera dijeda');
       }
       if (typeof render === 'function') render();
     });
@@ -1119,10 +1127,9 @@
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', () => {
       if (serialConnected || cloudEspOnline) {
-        state.liveCamOn = false;
         const msg = id === 'reset-alarm-btn'
-          ? 'Kalibrasi ulang baseline & otomatis ambil foto kotak'
-          : 'Reset alarm, kalibrasi ulang & ambil foto kotak';
+          ? 'Kalibrasi ulang baseline & perbarui tampilan live'
+          : 'Reset alarm & kalibrasi ulang kotak';
         sendEspCommand('K', msg);
         if (typeof render === 'function') render();
       }

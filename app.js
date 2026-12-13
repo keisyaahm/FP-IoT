@@ -813,14 +813,14 @@ function render() {
   }
   const liveBtn = document.getElementById('btn-live-cam');
   if (liveBtn) {
-    if (!isConn && state.liveCamOn) state.liveCamOn = false;
+    const liveOn = state.liveCamOn !== false;
     liveBtn.disabled = !isConn;
-    liveBtn.textContent = state.liveCamOn ? '● Live Aktif (Matikan)' : 'Mode Live: OFF';
-    liveBtn.classList.toggle('btn-active-on', Boolean(state.liveCamOn));
-    liveBtn.classList.toggle('btn-secondary', !state.liveCamOn);
+    liveBtn.textContent = isConn ? (liveOn ? '● CCTV Live: ON' : 'CCTV Live: Jeda') : 'CCTV Live: OFF';
+    liveBtn.classList.toggle('btn-active-on', Boolean(isConn && liveOn));
+    liveBtn.classList.toggle('btn-secondary', !(isConn && liveOn));
     liveBtn.title = isConn
-      ? 'Nyalakan pembaruan foto otomatis tiap ~2 detik dari kamera OV7670'
-      : 'Hubungkan kotak paket dulu untuk menyalakan Mode Live';
+      ? 'Kamera otomatis menyala terus layaknya CCTV. Klik untuk jeda/lanjutkan.'
+      : 'Hubungkan kotak paket dulu untuk melihat CCTV Live';
   }
   const hasVerifiablePhoto = Boolean(state.realPhotoUrl || state.packagePresent || state.foreignObject);
   const trPkg = document.getElementById('btn-train-pkg');
