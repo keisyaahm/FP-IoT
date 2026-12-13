@@ -680,6 +680,48 @@ export async function handleEspRequest(req, res, sql) {
 
   await ensureEspSchema(sql);
 
+  if (req.method === "GET" && action === "photos") {
+    const limit = Math.max(1, Math.min(30, Number(req.query?.limit || 24)));
+    const reqUser = String(req.query?.username || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, "");
+    const rows = reqUser
+      ? await sql`
+          SELECT id, username, trigger_label, ai_label, is_package, confidence, reason, image, created_at
+          FROM pp_photos
+          WHERE (username = ${DEVICE_USERNAME} OR username = ${reqUser})
+            AND COALESCE(trigger_label, '') <> 'Kamera Live (Wi-Fi)'
+          ORDER BY id DESC
+          LIMIT ${limit}
+        `
+      : await sql`
+          SELECT id, username, trigger_label, ai_label, is_package, confidence, reason, image, created_at
+          FROM pp_photos
+          WHERE username = ${DEVICE_USERNAME}
+            AND COALESCE(trigger_label, '') <> 'Kamera Live (Wi-Fi)'
+          ORDER BY id DESC
+          LIMIT ${limit}
+        `;
+    const photos = rows.map((r) => {
+      const ts = r.created_at ? new Date(new Date(r.created_at).getTime() + 7 * 3600 * 1000) : null;
+      const timeWib = ts && !Number.isNaN(ts.getTime())
+        ? `${ts.toISOString().slice(11, 19)} WIB · ${ts.toISOString().slice(8, 10)}/${ts.toISOString().slice(5, 7)}`
+        : "";
+      return {
+        id: Number(r.id),
+        trigger_label: r.trigger_label || "Foto Kotak",
+        ai_label: r.ai_label || "",
+        is_package: r.is_package,
+        confidence: Number(r.confidence || 0),
+        reason: r.reason || "",
+        image: r.image || "",
+        time_wib: timeWib,
+      };
+    });
+    return res.status(200).json({ ok: true, photos });
+  }
+
   // Ensure a baseline device row exists so config updates before first telemetry work cleanly
   if (req.method === "GET" && action === "status") {
     const sincePhotoId = Number(req.query?.since_photo_id || 0);

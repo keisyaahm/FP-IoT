@@ -346,6 +346,7 @@
       startPolling();
     } else if (neonAvailable) {
       startCloudEspPolling();
+      if (typeof loadPhotoHistory === 'function') loadPhotoHistory();
     }
   }
 
@@ -477,6 +478,9 @@
         state.lastPhotoTime = data.last_photo_time || nowTime();
         state.lastPhotoTrigger = data.last_photo_trigger || 'Snapshot OV7670 (Wi-Fi)';
         if (typeof triggerCameraFlash === 'function') triggerCameraFlash();
+        if (state.lastPhotoTrigger !== 'Kamera Live (Wi-Fi)' && typeof loadPhotoHistory === 'function') {
+          loadPhotoHistory();
+        }
       }
     } else if (data.last_photo_url && data.last_photo_url !== lastPhotoSeen) {
       lastPhotoSeen = data.last_photo_url;
@@ -1177,6 +1181,134 @@
 
   refreshLocalMemCount();
 
+  // ================= RIWAYAT GALERI FOTO TERTANGKAP =================
+  let photoHistoryItems = [];
+  function escHtml(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function openPhotoLightbox(item) {
+    const prev = document.getElementById('pp-photo-lightbox');
+    if (prev) prev.remove();
+    const wrap = document.createElement('div');
+    wrap.id = 'pp-photo-lightbox';
+    wrap.className = 'photo-lightbox';
+    wrap.innerHTML = `
+      <div class="photo-lightbox-box">
+        <img src="${item.image}" alt="${escHtml(item.trigger_label)}" />
+        <div class="photo-lightbox-cap">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong style="font-size:14.5px; color:#182032;">${escHtml(item.trigger_label)}</strong>
+            <span class="mono" style="font-size:11.5px; color:#64748B;">${escHtml(item.time_wib)}</span>
+          </div>
+          <div style="font-size:12.5px; color:#475569;">${escHtml(item.reason || item.ai_label || 'Foto bukti dari kotak PaketProof.')}</div>
+          <div style="display:flex; gap:8px; margin-top:6px;">
+            <button type="button" class="btn btn-primary" id="lb-dl-btn" style="flex:1; padding:8px 12px; font-size:12.5px;">Unduh Foto</button>
+            <button type="button" class="btn btn-secondary" id="lb-close-btn" style="padding:8px 14px; font-size:12.5px;">Tutup</button>
+          </div>
+        </div>
+      </div>`;
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
+    document.body.appendChild(wrap);
+    const closeBtn = document.getElementById('lb-close-btn');
+    if (closeBtn) closeBtn.onclick = () => wrap.remove();
+    const dlBtn = document.getElementById('lb-dl-btn');
+    if (dlBtn) dlBtn.onclick = () => downloadHistoryPhoto(item);
+  }
+  function downloadHistoryPhoto(item) {
+    if (!item || !item.image) return;
+    const a = document.createElement('a');
+    a.href = item.image;
+    a.download = `paketproof-foto-${item.id || Date.now()}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  function renderPhotoHistory() {
+    const grid = document.getElementById('photo-history-grid');
+    const cnt = document.getElementById('photo-history-count');
+    if (!grid) return;
+    if (cnt) cnt.textContent = `${photoHistoryItems.length} foto`;
+    if (!photoHistoryItems.length) {
+      grid.innerHTML = '<div class="photo-history-empty">Belum ada foto tertangkap. Foto otomatis muncul di sini saat paket masuk, bergeser, atau diambil.</div>';
+      return;
+    }
+    grid.innerHTML = photoHistoryItems.map((item, idx) => {
+      const trig = String(item.trigger_label || '');
+      let pillCls = 'pill-info';
+      let pillTxt = 'Siaga';
+      if (/tanpa izin|alarm/i.test(trig) || /tanpa izin/i.test(item.ai_label || '')) {
+        pillCls = 'pill-danger'; pillTxt = 'Alarm!';
+      } else if (/bergeser/i.test(trig)) {
+        pillCls = 'pill-warn'; pillTxt = 'Bergeser';
+      } else if (/dengan izin/i.test(trig)) {
+        pillCls = 'pill-safe'; pillTxt = 'Diambil Sah';
+      } else if (/kalibrasi/i.test(trig)) {
+        pillCls = 'pill-info'; pillTxt = 'Kalibrasi';
+      } else if (item.is_package === true) {
+        pillCls = 'pill-safe'; pillTxt = 'Paket';
+      } else if (item.is_package === false) {
+        pillCls = 'pill-warn'; pillTxt = 'Bukan Paket';
+      }
+      const pct = item.confidence > 0 && item.confidence <= 1 && item.is_package !== null
+        ? ` (${Math.round(item.confidence * 100)}%)` : '';
+      return `
+        <article class="photo-hist-card">
+          <div class="photo-hist-thumb" data-photo-idx="${idx}" title="Klik untuk perbesar foto">
+            <img src="${item.image}" alt="${escHtml(trig)}" loading="lazy" />
+            <span class="pill ${pillCls} photo-hist-badge">${pillTxt}</span>
+          </div>
+          <div class="photo-hist-body">
+            <div class="photo-hist-title">${escHtml(trig)}</div>
+            <div class="photo-hist-meta">${escHtml((item.ai_label || 'Foto kotak') + pct)}</div>
+            <div class="photo-hist-foot">
+              <span class="photo-hist-time mono">${escHtml(item.time_wib || '')}</span>
+              <button type="button" class="photo-hist-dl" data-dl-idx="${idx}">Unduh</button>
+            </div>
+          </div>
+        </article>`;
+    }).join('');
+    grid.querySelectorAll('[data-photo-idx]').forEach(el => {
+      el.addEventListener('click', () => {
+        const it = photoHistoryItems[Number(el.dataset.photoIdx)];
+        if (it) openPhotoLightbox(it);
+      });
+    });
+    grid.querySelectorAll('[data-dl-idx]').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const it = photoHistoryItems[Number(el.dataset.dlIdx)];
+        if (it) downloadHistoryPhoto(it);
+      });
+    });
+  }
+  async function loadPhotoHistory() {
+    if (!neonAvailable) return;
+    try {
+      const uname = currentUser && currentUser.username ? `&username=${encodeURIComponent(currentUser.username)}` : '';
+      const r = await fetch(`/api/esp?action=photos&limit=24${uname}`, { cache: 'no-store' });
+      const j = await r.json();
+      if (j && j.ok && Array.isArray(j.photos)) {
+        photoHistoryItems = j.photos;
+        renderPhotoHistory();
+      }
+    } catch (_) {}
+  }
+  window.__ppLoadPhotoHistory = loadPhotoHistory;
+
+  const btnRefPhotos = document.getElementById('btn-refresh-photos');
+  if (btnRefPhotos) {
+    btnRefPhotos.addEventListener('click', async () => {
+      btnRefPhotos.disabled = true;
+      btnRefPhotos.textContent = 'Memuat...';
+      await loadPhotoHistory();
+      btnRefPhotos.disabled = false;
+      btnRefPhotos.textContent = 'Muat Ulang';
+    });
+  }
+  document.querySelectorAll('[data-view="activity"], [data-drawer-view="activity"], [data-jump="activity"]').forEach(el => {
+    el.addEventListener('click', () => { loadPhotoHistory(); });
+  });
+
   // Boot check (detect both local laptop bridge and Neon Postgres cloud DB)
   (async function boot() {
     await Promise.all([detectBackend(), detectNeon()]);
@@ -1184,12 +1316,13 @@
       if (backendAvailable) {
         try {
           const r = await fetch(apiUrl('/api/me'), { headers: authHeaders() });
-          if (r.ok) { finishLogin(); return; }
+          if (r.ok) { finishLogin(); loadPhotoHistory(); return; }
         } catch (_) {}
         authToken = '';
         sessionStorage.removeItem('pp_token');
       } else {
         finishLogin();
+        loadPhotoHistory();
       }
     }
   })();

@@ -4033,3 +4033,141 @@ html, body {
     grid-template-columns: 1fr !important;
   }
 }
+
+
+/* === RIWAYAT GALERI FOTO TERTANGKAP === */
+.photo-history-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+.photo-history-empty {
+  grid-column: 1 / -1;
+  padding: 22px 14px;
+  text-align: center;
+  color: var(--ink-secondary);
+  background: var(--surface-soft);
+  border: 1px dashed var(--border-subtle);
+  border-radius: 14px;
+  font-size: 13.5px;
+}
+.photo-hist-card {
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.photo-hist-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-soft);
+}
+.photo-hist-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  background: #0F172A;
+  overflow: hidden;
+  cursor: pointer;
+}
+.photo-hist-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.photo-hist-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  backdrop-filter: blur(6px);
+}
+.photo-hist-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+.photo-hist-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  line-height: 1.3;
+}
+.photo-hist-meta {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+}
+.photo-hist-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.photo-hist-time {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+.photo-hist-dl {
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-soft);
+  color: var(--ink-primary);
+  border-radius: 8px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.photo-hist-dl:hover {
+  background: var(--brand-tint);
+  color: var(--brand-blue);
+  border-color: #C7D8FC;
+}
+.photo-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(15, 23, 42, 0.82);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+.photo-lightbox-box {
+  background: #FFFFFF;
+  border-radius: 18px;
+  max-width: 440px;
+  width: 100%;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+.photo-lightbox-box img {
+  width: 100%;
+  max-height: 68vh;
+  object-fit: contain;
+  background: #0F172A;
+  display: block;
+}
+.photo-lightbox-cap {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+@media (max-width: 640px) {
+  .photo-history-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}

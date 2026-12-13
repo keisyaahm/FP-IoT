@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="styles.css?v=20261213a" />
+  <link rel="stylesheet" href="styles.css?v=20261213b" />
 </head>
 <body>
   <!-- Halaman Masuk & Daftar -->
@@ -587,6 +587,22 @@
 
         <!-- VIEW 4: RIWAYAT -->
         <section class="view" id="view-activity">
+          <div class="card" style="margin-bottom:18px;">
+            <div class="sec-head" style="flex-wrap:wrap; gap:8px;">
+              <div>
+                <h3 class="sec-title">Foto Tertangkap</h3>
+                <p class="row-sub" style="margin:2px 0 0;">Semua foto otomatis saat paket masuk, bergeser, diambil, maupun kalibrasi.</p>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span class="pill pill-info" id="photo-history-count">0 foto</span>
+                <button type="button" class="btn btn-secondary" id="btn-refresh-photos" style="padding:7px 12px; font-size:12.5px;">Muat Ulang</button>
+              </div>
+            </div>
+            <div class="photo-history-grid" id="photo-history-grid">
+              <div class="photo-history-empty">Belum ada foto tertangkap. Foto otomatis muncul di sini saat paket masuk, bergeser, atau diambil.</div>
+            </div>
+          </div>
+
           <div class="card">
             <div class="sec-head">
               <h3 class="sec-title">Catatan Kejadian</h3>
