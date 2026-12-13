@@ -570,10 +570,24 @@
       }
       lastNotifiedEspState = es;
       wasLiveBefore = true;
-    } else if (wasLiveBefore) {
-      wasLiveBefore = false;
-      if (typeof addNotif === 'function') {
-        addNotif('Koneksi Kotak Terputus', 'Alat tidak merespons. Cek listrik atau Wi-Fi kotak paket Anda.', 'pill-danger', 'Terputus');
+    } else {
+      // ESP32 tidak terhubung / dicabut -> langsung reset semua status & bersihkan jarak lama!
+      state.online = false;
+      state.hardwareConnected = false;
+      state.distanceCm = null;
+      state.openAirLabel = '';
+      state.alarmActive = false;
+      state.alarmMuted = false;
+      state.packagePresent = false;
+      state.foreignObject = false;
+      state.authStatus = 'IDLE';
+      state.systemState = 'STANDBY';
+      if (wasLiveBefore) {
+        wasLiveBefore = false;
+        lastNotifiedEspState = null;
+        if (typeof addNotif === 'function') {
+          addNotif('Koneksi Kotak Terputus', 'Alat tidak merespons. Cek listrik atau Wi-Fi kotak paket Anda.', 'pill-danger', 'Terputus');
+        }
       }
     }
     if (typeof render === 'function') render();
@@ -607,7 +621,7 @@
   function startCloudEspPolling() {
     if (cloudPollTimer) clearInterval(cloudPollTimer);
     pollCloudEspStatus();
-    cloudPollTimer = setInterval(pollCloudEspStatus, 750);
+    cloudPollTimer = setInterval(pollCloudEspStatus, 500);
   }
 
   async function sendEspCommand(cmd, note) {

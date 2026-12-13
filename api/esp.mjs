@@ -810,17 +810,21 @@ export async function handleEspRequest(req, res, sql) {
     }
 
     const updatedMs = dev.updated_at ? new Date(dev.updated_at).getTime() : 0;
-    const connected = updatedMs > 0 && Date.now() - updatedMs <= 25000;
+    const connected = updatedMs > 0 && Date.now() - updatedMs <= 10000;
     const lastPhotoId = Number(dev.last_photo_id || 0);
     const livePhotoSeq = Number(dev.live_photo_seq || 0);
     const nowMs = Date.now();
     const alarmUntil = Number(dev.cloud_alarm_until || 0);
     const authUntil = Number(dev.cloud_auth_until || 0);
     let reportedState = dev.esp_state || "STANDBY";
-    if (alarmUntil > nowMs) {
-      reportedState = "ALARM";
-    } else if (dev.cloud_lock) {
-      reportedState = authUntil > nowMs ? "AUTHORIZED" : "PROTECTED";
+    if (connected) {
+      if (alarmUntil > nowMs) {
+        reportedState = "ALARM";
+      } else if (dev.cloud_lock) {
+        reportedState = authUntil > nowMs ? "AUTHORIZED" : "PROTECTED";
+      }
+    } else {
+      reportedState = "STANDBY";
     }
 
     let lastPhotoData = "";
@@ -840,9 +844,9 @@ export async function handleEspRequest(req, res, sql) {
         port: dev.ip_addr ? `Wi-Fi ${dev.ip_addr}` : "Wi-Fi Direct",
         baud: 0,
         esp_state: reportedState,
-        dist: Number(dev.dist || 0),
-        baseline: Number(dev.baseline || 0),
-        delta: Number(dev.delta || 0),
+        dist: connected ? Number(dev.dist || 0) : 0,
+        baseline: connected ? Number(dev.baseline || 0) : 0,
+        delta: connected ? Number(dev.delta || 0) : 0,
         trig: Number(dev.trig || 5),
         echo: Number(dev.echo || 17),
         sensor_ok: dev.sensor_ok,
