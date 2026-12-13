@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="styles.css?v=20261213b" />
+  <link rel="stylesheet" href="styles.css?v=20261213c" />
 </head>
 <body>
   <!-- Halaman Masuk & Daftar -->
@@ -585,45 +585,39 @@
           </div>
         </section>
 
-        <!-- VIEW 4: RIWAYAT -->
+        <!-- VIEW 4: RIWAYAT (GABUNG CATATAN KEJADIAN + FOTO TERTANGKAP) -->
         <section class="view" id="view-activity">
-          <div class="card" style="margin-bottom:18px;">
-            <div class="sec-head" style="flex-wrap:wrap; gap:8px;">
-              <div>
-                <h3 class="sec-title">Foto Tertangkap</h3>
-                <p class="row-sub" style="margin:2px 0 0;">Hanya menyimpan foto penting: saat paket masuk, bergeser, diambil/hilang, dan saat Anda menekan Ambil Foto.</p>
-              </div>
-              <div style="display:flex; align-items:center; gap:8px;">
-                <span class="pill pill-info" id="photo-history-count">0 foto</span>
-                <button type="button" class="btn btn-secondary" id="btn-refresh-photos" style="padding:7px 12px; font-size:12.5px;">Muat Ulang</button>
-              </div>
-            </div>
-            <div class="photo-history-grid" id="photo-history-grid">
-              <div class="photo-history-empty">Belum ada foto tertangkap. Foto otomatis muncul di sini saat paket masuk, bergeser, atau diambil.</div>
-            </div>
-          </div>
-
           <div class="card">
-            <div class="sec-head">
-              <h3 class="sec-title">Catatan Kejadian</h3>
-              <div class="filter-bar" id="activity-filters">
-                <button class="chip active" data-filter="all">Semua</button>
-                <button class="chip" data-filter="detect">Paket Masuk</button>
-                <button class="chip" data-filter="auth">Izin Ambil</button>
-                <button class="chip" data-filter="alert">Alarm</button>
+            <div class="sec-head" style="flex-wrap:wrap; gap:10px;">
+              <div>
+                <h3 class="sec-title">Catatan Kejadian &amp; Foto</h3>
+                <p class="row-sub" style="margin:2px 0 0;">Riwayat kejadian beserta bukti foto saat paket masuk, bergeser, diambil/hilang, atau difoto manual.</p>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div class="filter-bar" id="activity-filters">
+                  <button class="chip active" data-filter="all">Semua</button>
+                  <button class="chip" data-filter="photo">Dengan Foto</button>
+                  <button class="chip" data-filter="detect">Paket Masuk</button>
+                  <button class="chip" data-filter="auth">Izin Ambil</button>
+                  <button class="chip" data-filter="alert">Alarm</button>
+                </div>
+                <button type="button" class="btn btn-secondary" id="btn-refresh-photos" style="padding:6px 11px; font-size:12px;">Muat Ulang</button>
               </div>
             </div>
-            <table class="log-table">
-              <thead>
-                <tr>
-                  <th>JAM</th>
-                  <th>KEJADIAN</th>
-                  <th>JARAK</th>
-                  <th>STATUS</th>
-                </tr>
-              </thead>
-              <tbody id="full-activity-table"></tbody>
-            </table>
+            <div class="table-scroll-wrap">
+              <table class="log-table unified-log-table">
+                <thead>
+                  <tr>
+                    <th style="width:76px;">FOTO</th>
+                    <th>JAM</th>
+                    <th>KEJADIAN</th>
+                    <th>JARAK</th>
+                    <th>STATUS</th>
+                  </tr>
+                </thead>
+                <tbody id="full-activity-table"></tbody>
+              </table>
+            </div>
           </div>
         </section>
 

@@ -1231,63 +1231,11 @@
     a.remove();
   }
   function renderPhotoHistory() {
-    const grid = document.getElementById('photo-history-grid');
-    const cnt = document.getElementById('photo-history-count');
-    if (!grid) return;
-    if (cnt) cnt.textContent = `${photoHistoryItems.length} foto`;
-    if (!photoHistoryItems.length) {
-      grid.innerHTML = '<div class="photo-history-empty">Belum ada foto tertangkap. Foto otomatis muncul di sini saat paket masuk, bergeser, atau diambil.</div>';
-      return;
-    }
-    grid.innerHTML = photoHistoryItems.map((item, idx) => {
-      const trig = String(item.trigger_label || '');
-      let pillCls = 'pill-info';
-      let pillTxt = 'Siaga';
-      if (/tanpa izin|alarm/i.test(trig) || /tanpa izin/i.test(item.ai_label || '')) {
-        pillCls = 'pill-danger'; pillTxt = 'Alarm!';
-      } else if (/bergeser/i.test(trig)) {
-        pillCls = 'pill-warn'; pillTxt = 'Bergeser';
-      } else if (/dengan izin/i.test(trig)) {
-        pillCls = 'pill-safe'; pillTxt = 'Diambil Sah';
-      } else if (/kalibrasi/i.test(trig)) {
-        pillCls = 'pill-info'; pillTxt = 'Kalibrasi';
-      } else if (item.is_package === true) {
-        pillCls = 'pill-safe'; pillTxt = 'Paket';
-      } else if (item.is_package === false) {
-        pillCls = 'pill-warn'; pillTxt = 'Bukan Paket';
-      }
-      const pct = item.confidence > 0 && item.confidence <= 1 && item.is_package !== null
-        ? ` (${Math.round(item.confidence * 100)}%)` : '';
-      return `
-        <article class="photo-hist-card">
-          <div class="photo-hist-thumb" data-photo-idx="${idx}" title="Klik untuk perbesar foto">
-            <img src="${item.image}" alt="${escHtml(trig)}" loading="lazy" />
-            <span class="pill ${pillCls} photo-hist-badge">${pillTxt}</span>
-          </div>
-          <div class="photo-hist-body">
-            <div class="photo-hist-title">${escHtml(trig)}</div>
-            <div class="photo-hist-meta">${escHtml((item.ai_label || 'Foto kotak') + pct)}</div>
-            <div class="photo-hist-foot">
-              <span class="photo-hist-time mono">${escHtml(item.time_wib || '')}</span>
-              <button type="button" class="photo-hist-dl" data-dl-idx="${idx}">Unduh</button>
-            </div>
-          </div>
-        </article>`;
-    }).join('');
-    grid.querySelectorAll('[data-photo-idx]').forEach(el => {
-      el.addEventListener('click', () => {
-        const it = photoHistoryItems[Number(el.dataset.photoIdx)];
-        if (it) openPhotoLightbox(it);
-      });
-    });
-    grid.querySelectorAll('[data-dl-idx]').forEach(el => {
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const it = photoHistoryItems[Number(el.dataset.dlIdx)];
-        if (it) downloadHistoryPhoto(it);
-      });
-    });
+    window.__ppPhotoHistory = photoHistoryItems;
+    if (typeof render === 'function') render();
   }
+  window.__ppOpenPhotoLightbox = openPhotoLightbox;
+  window.__ppDownloadHistoryPhoto = downloadHistoryPhoto;
   async function loadPhotoHistory() {
     if (!neonAvailable) return;
     try {

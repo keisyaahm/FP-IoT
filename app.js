@@ -745,9 +745,116 @@ function render() {
 
   const recTbl = document.getElementById('recent-activity-table');
   if (recTbl) recTbl.innerHTML = renderTable(state.activities.slice(0, 4));
-  const filtered = state.activityFilter === 'all' ? state.activities : state.activities.filter(a => a.kind === state.activityFilter);
+
+  // Unified Activity + Captured Photos Table in Riwayat tab
   const fullTbl = document.getElementById('full-activity-table');
-  if (fullTbl) fullTbl.innerHTML = renderTable(filtered);
+  if (fullTbl) {
+    const photos = Array.isArray(window.__ppPhotoHistory) ? window.__ppPhotoHistory : [];
+    const parseSec = t => {
+      const m = String(t || '').match(/(\d{2}):(\d{2})(?::(\d{2}))?/);
+      if (!m) return -1;
+      return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] || 0);
+    };
+    const usedPhotoIds = new Set();
+    const merged = state.activities.map(row => {
+      const rSec = parseSec(row.time);
+      const isPhotoEvent = /Hasil Foto|Bukti Foto|Paket Bergeser/i.test(String(row.title || ''));
+      let matched = null;
+      if (isPhotoEvent && photos.length) {
+        for (const p of photos) {
+          if (usedPhotoIds.has(p.id)) continue;
+          const pSec = parseSec(p.time_wib);
+          if (rSec >= 0 && pSec >= 0 && Math.abs(rSec - pSec) <= 8) {
+            matched = p;
+            usedPhotoIds.add(p.id);
+            break;
+          }
+        }
+      }
+      return Object.assign({}, row, { photo: matched });
+    });
+
+    // Append any older captured photos from Neon that aren't in the top 30 text logs
+    for (const p of photos) {
+      if (usedPhotoIds.has(p.id)) continue;
+      const trig = String(p.trigger_label || 'Foto Kotak');
+      let kind = 'detect';
+      let pill = 'pill-info';
+      let stLbl = 'Foto';
+      if (/tanpa izin|alarm/i.test(trig) || /tanpa izin/i.test(p.ai_label || '')) {
+        kind = 'alert'; pill = 'pill-danger'; stLbl = 'Alarm!';
+      } else if (/bergeser/i.test(trig)) {
+        kind = 'detect'; pill = 'pill-warn'; stLbl = 'Bergeser';
+      } else if (/dengan izin/i.test(trig)) {
+        kind = 'auth'; pill = 'pill-safe'; stLbl = 'Diambil Sah';
+      } else if (p.is_package === true) {
+        kind = 'detect'; pill = 'pill-parcel'; stLbl = 'Paket';
+      } else if (p.is_package === false) {
+        kind = 'detect'; pill = 'pill-warn'; stLbl = 'Bukan Paket';
+      }
+      const pct = p.confidence > 0 && p.confidence <= 1 && p.is_package !== null
+        ? ` (${Math.round(p.confidence * 100)}%)` : '';
+      merged.push({
+        time: (p.time_wib || '').split(' ')[0] || '--:--',
+        title: `${trig}${pct}`,
+        detail: p.reason || p.ai_label || 'Foto bukti dari kotak PaketProof.',
+        distance: '--',
+        status: stLbl,
+        kind,
+        pill,
+        photo: p
+      });
+    }
+
+    const filtered = state.activityFilter === 'all'
+      ? merged
+      : state.activityFilter === 'photo'
+        ? merged.filter(a => Boolean(a.photo))
+        : merged.filter(a => a.kind === state.activityFilter);
+
+    fullTbl.innerHTML = filtered.length === 0
+      ? `<tr><td colspan="5" style="text-align:center; padding:22px 8px; color:var(--ink-secondary);">Belum ada catatan kejadian pada filter ini.</td></tr>`
+      : filtered.map(i => {
+          const photoCell = i.photo
+            ? `<div class="act-thumb-wrap">
+                 <button type="button" class="act-thumb-btn" data-lb-photo-id="${i.photo.id}" title="Klik untuk perbesar foto">
+                   <img src="${i.photo.image}" alt="Foto bukti" loading="lazy" />
+                 </button>
+                 <button type="button" class="act-thumb-dl" data-dl-photo-id="${i.photo.id}" title="Unduh foto">Unduh</button>
+               </div>`
+            : `<span class="act-no-photo">-</span>`;
+          return `
+            <tr>
+              <td>${photoCell}</td>
+              <td class="mono" style="font-size:12px; color:var(--ink-secondary); white-space:nowrap;">${i.time}</td>
+              <td>
+                <div class="row-title">${i.title}</div>
+                <div class="row-sub">${i.detail}</div>
+              </td>
+              <td class="mono" style="font-size:12px; white-space:nowrap;">${i.distance}</td>
+              <td><span class="pill ${i.pill}">${i.status}</span></td>
+            </tr>`;
+        }).join('');
+
+    fullTbl.querySelectorAll('[data-lb-photo-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const pid = Number(btn.dataset.lbPhotoId);
+        const item = photos.find(x => Number(x.id) === pid);
+        if (item && typeof window.__ppOpenPhotoLightbox === 'function') {
+          window.__ppOpenPhotoLightbox(item);
+        }
+      });
+    });
+    fullTbl.querySelectorAll('[data-dl-photo-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const pid = Number(btn.dataset.dlPhotoId);
+        const item = photos.find(x => Number(x.id) === pid);
+        if (item && typeof window.__ppDownloadHistoryPhoto === 'function') {
+          window.__ppDownloadHistoryPhoto(item);
+        }
+      });
+    });
+  }
 
   // Notifications
   const notifList = document.getElementById('notif-list');
