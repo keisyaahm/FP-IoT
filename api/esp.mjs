@@ -550,8 +550,28 @@ function extractAiJson(text) {
   const fence = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const src = fence ? fence[1].trim() : cleaned;
   const obj = src.match(/\{[\s\S]*\}/);
-  if (!obj) throw new Error(`No JSON object in VLM output: ${src.slice(0, 120)}`);
-  const parsed = JSON.parse(obj[0]);
+  let parsed = null;
+  if (obj) {
+    try {
+      parsed = JSON.parse(obj[0]);
+    } catch (_) {
+      parsed = null;
+    }
+  }
+  if (!parsed) {
+    // Recover cleanly if VLM output was truncated mid-reason
+    const pkgM = src.match(/"(?:is_package|package_detected)"\s*:\s*(true|false|"true"|"false")/i);
+    if (!pkgM) throw new Error(`No JSON object in VLM output: ${src.slice(0, 120)}`);
+    const confM = src.match(/"confidence"\s*:\s*([0-9.]+)/i);
+    const lblM = src.match(/"label"\s*:\s*"([^"]*)/i);
+    const rsnM = src.match(/"reason"\s*:\s*"([^"]*)/i);
+    parsed = {
+      is_package: pkgM[1].replace(/"/g, "").toLowerCase() === "true",
+      confidence: confM ? Number(confM[1]) : 0.75,
+      label: lblM ? lblM[1] : "Objek",
+      reason: rsnM ? rsnM[1] : "Hasil analisis kamera selesai.",
+    };
+  }
   const rawPkg = parsed.is_package !== undefined ? parsed.is_package : parsed.package_detected;
   const isPkg =
     typeof rawPkg === "string"
@@ -559,12 +579,12 @@ function extractAiJson(text) {
       : Boolean(rawPkg);
   const confNum = Number(parsed.confidence ?? 0.85);
   const conf = Number.isFinite(confNum) ? Math.max(0, Math.min(1, confNum)) : 0.85;
-  const label = String(parsed.label || parsed.object_type || "Objek").trim();
-  const reason = String(parsed.reason || "Analisis selesai.").trim();
+  const label = String(parsed.label || parsed.object_type || "Objek").trim() || "Objek";
+  const reason = String(parsed.reason || "Analisis selesai.").trim() || "Analisis selesai.";
   return { is_package: isPkg, confidence: conf, label, reason };
 }
 
-async function runCloudVlm(dataUrl, memoryItems) {
+async function runCloudVlm(dataUrl, memoryItems, sensorCtx = null) {
   const apiKey = (process.env.ARILO_API_KEY || "").trim();
   const baseUrl = (process.env.ARILO_BASE_URL || "https://api.arilo.id/v1").trim().replace(/\/+$/, "");
   const primary = (process.env.ARILO_MODEL || "deepseek-v4.1-flash").trim();
@@ -583,19 +603,30 @@ async function runCloudVlm(dataUrl, memoryItems) {
 
   let lessonsBlock = "";
   if (Array.isArray(memoryItems) && memoryItems.length > 0) {
-    const lines = memoryItems.slice(0, 10).map(
-      (it) => `- '${it.label || "Objek"}' -> ${it.is_package ? "PAKET SAH" : "BUKAN PAKET"} (${it.note || ""})`
+    const lines = memoryItems.slice(0, 4).map(
+      (it) => `- ${it.label || "Objek"}=${it.is_package ? "PAKET" : "BUKAN"}`
     );
-    lessonsBlock = `\n\nRiwayat koreksi pemilik:\n${lines.join("\n")}`;
+    lessonsBlock = `\nKoreksi: ${lines.join("; ")}`;
   }
 
+  const distNum = Number(sensorCtx?.dist || 0);
+  const baseNum = Number(sensorCtx?.baseline || 0);
+  const hasSolidSensorObj =
+    sensorCtx?.triggerCode === "A" &&
+    distNum > 0 &&
+    (baseNum <= 0 ? distNum <= 35 : (baseNum - distNum) >= 4.0);
+
+  const sensorHint = hasSolidSensorObj
+    ? `\nSensor HC-SR04 lurus ke bawah mendeteksi benda padat di ${distNum.toFixed(1)} cm (kamera OV7670 miring 45° ke depan sehingga paket bisa tampak di tepi bawah/agak buram).`
+    : "";
+
   const prompt =
-    "Analisator foto kotak paket IoT (kamera OV7670 buram/rendah cahaya). " +
-    "PAKET (true): kardus, polymailer, bubble wrap, amplop, kantong makanan/minuman ojol. " +
-    "BUKAN PAKET (false): kosong, gelap total tanpa bentuk, tangan saja, botol minum, sandal, kertas acak." +
+    "Cek foto kotak paket IoT (OV7670). " +
+    "PAKET(true): kardus, polymailer, amplop, bungkus belanja/makanan. " +
+    "BUKAN(false): hanya jika SANGAT JELAS bukan paket (tangan kosong, botol, hewan, lantai kosong)." +
+    sensorHint +
     lessonsBlock +
-    '\nBalas CEPAT HANYA JSON valid 1 baris tanpa penjelasan panjang: ' +
-    '{"is_package":true/false,"confidence":0.0-1.0,"label":"nama singkat","reason":"1 kalimat singkat bahasa Indonesia"}';
+    '\nJawab LANGSUNG JSON 1 baris tanpa teks lain: {"is_package":true,"confidence":0.9,"label":"2-3 kata","reason":"maks 10 kata"}';
 
   const models = Array.from(new Set([primary, "deepseek-v4.1-flash"]));
   const t0 = Date.now();
@@ -605,7 +636,7 @@ async function runCloudVlm(dataUrl, memoryItems) {
     try {
       const resp = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(6500),
         headers: {
           "Authorization": `Bearer ${apiKey}`,
           "Content-Type": "application/json",
@@ -613,7 +644,7 @@ async function runCloudVlm(dataUrl, memoryItems) {
         body: JSON.stringify({
           model,
           temperature: 0.0,
-          max_tokens: 180,
+          max_tokens: 340,
           messages: [
             {
               role: "user",
@@ -641,6 +672,24 @@ async function runCloudVlm(dataUrl, memoryItems) {
         continue;
       }
       const parsed = extractAiJson(String(content || ""));
+
+      // Sensor + Camera Fusion: ultrasonik mengarah lurus ke bawah, kamera miring 45° ke depan.
+      // Jika sensor jarak jelas mendeteksi benda padat dan kamera buram/gelap/ragu (< 82%), tetap lindungi paket!
+      const unclearPhoto = /gelap|buram|tidak jelas|tak jelas|siluet|kosong|cahaya/i.test(
+        `${parsed.label} ${parsed.reason}`
+      );
+      if (hasSolidSensorObj && !parsed.is_package && (parsed.confidence < 0.82 || unclearPhoto)) {
+        return {
+          ok: true,
+          is_package: true,
+          confidence: Math.max(0.76, parsed.confidence),
+          label: "Paket Terdeteksi (Sensor + Kamera)",
+          reason: `Sensor jarak mendeteksi benda di ${distNum.toFixed(1)} cm; proteksi aktif otomatis meski sudut kamera 45° agak gelap/terpotong.`,
+          model,
+          latency_ms: latencyMs,
+        };
+      }
+
       return {
         ok: true,
         is_package: parsed.is_package,
@@ -1099,11 +1148,19 @@ export async function handleEspRequest(req, res, sql) {
         updated_at = NOW()
     `;
 
-    // Phase 2: Run Arilo VLM and update the already-visible photo & state in place
+    // Phase 2: Run Arilo VLM with live ultrasonic sensor-fusion context and update the already-visible photo & state
     const memRows = await sql`
-      SELECT label, is_package, note FROM pp_ai_feedback ORDER BY id DESC LIMIT 10
+      SELECT label, is_package, note FROM pp_ai_feedback ORDER BY id DESC LIMIT 4
     `;
-    const ai = await runCloudVlm(aiDataUrl, memRows);
+    const qDist = Number(req.query?.dist);
+    const qBase = Number(req.query?.baseline);
+    const liveDist = Number.isFinite(qDist) && qDist > 0 ? qDist : Number(dev?.dist || 0);
+    const liveBase = Number.isFinite(qBase) && qBase >= 0 ? qBase : Number(dev?.baseline || 0);
+    const ai = await runCloudVlm(aiDataUrl, memRows, {
+      dist: liveDist,
+      baseline: liveBase,
+      triggerCode,
+    });
 
     await sql`
       UPDATE pp_photos

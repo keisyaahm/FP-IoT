@@ -55,7 +55,7 @@ const unsigned long STABIL_MS          = 120;   // INSTAN: begitu benda terdetek
 const unsigned long HILANG_DEBOUNCE_MS = 100;   // INSTAN: begitu paket diangkat (~0.1 dtk) langsung bunyi alarm 25 detik!
 const unsigned long GESER_COOLDOWN_MS  = 3500;  // Jeda antar foto paket bergeser agar tidak spam
 const unsigned long LIVE_INTERVAL_MS   = 1200;  // CCTV Live nyala terus tiap ~1.2 detik via Wi-Fi
-const unsigned long VERIFY_TIMEOUT_MS  = 6000;  // Maksimal 6 dtk tunggu AI, setelah itu otomatis aktifkan proteksi
+const unsigned long VERIFY_TIMEOUT_MS  = 4000;  // Maksimal 4 dtk tunggu AI, setelah itu otomatis aktifkan proteksi
 const unsigned long IZIN_TIMEOUT_MS    = 60000;
 const unsigned long ALARM_DURASI_MS    = 25000; // Alarm nyaring penuh 25 detik!
 const unsigned long TELEMETRY_MS       = 400;
@@ -296,7 +296,8 @@ void kalibrasiBaseline() {
   int valid = 0;
   for (int i = 0; i < 7; i++) {
     float d = bacaJarakMedianCm();
-    if (d > 0.0f && d <= MAX_BASELINE_CM) {
+    // Abaikan pembacaan terlalu dekat (< 10 cm) agar tangan/objek tak sengaja tidak merusak baseline kosong
+    if (d >= 10.0f && d <= MAX_BASELINE_CM) {
       total += d;
       valid++;
     }
@@ -520,7 +521,7 @@ bool extractJsonStringField(const char* json, const char* key, char* outBuf, siz
   return true;
 }
 
-char cloudUploadCurrentFrame(char triggerCode) {
+char cloudUploadCurrentFrame(char triggerCode, float jarakSekarang) {
   if (WiFi.status() != WL_CONNECTED) return 0;
 
   uint32_t frameSize = (uint32_t)(camera->xres * camera->yres * 2);
@@ -528,22 +529,24 @@ char cloudUploadCurrentFrame(char triggerCode) {
 
   WiFiClientSecure client;
   client.setInsecure();
-  client.setTimeout((triggerCode == 'A' || triggerCode == 'M') ? 22 : (triggerCode == 'L' ? 4 : 10));
+  client.setTimeout((triggerCode == 'A' || triggerCode == 'M') ? 10 : (triggerCode == 'L' ? 4 : 8));
   if (!client.connect(CLOUD_HOST, CLOUD_PORT)) {
     return 0;
   }
 
-  char hdr[256];
+  char hdr[320];
   int hdrLen = snprintf(
     hdr,
     sizeof(hdr),
-    "POST /api/esp?action=photo&trigger=%c&device_id=%s HTTP/1.0\r\n"
+    "POST /api/esp?action=photo&trigger=%c&device_id=%s&dist=%.1f&baseline=%.1f HTTP/1.0\r\n"
     "Host: %s\r\n"
     "Content-Type: application/octet-stream\r\n"
     "Content-Length: %lu\r\n"
     "Connection: close\r\n\r\n",
     triggerCode,
     DEVICE_ID,
+    jarakSekarang,
+    jarakBaseline,
     CLOUD_HOST,
     (unsigned long)totalSize
   );
@@ -572,7 +575,7 @@ char cloudUploadCurrentFrame(char triggerCode) {
     client,
     respBody,
     sizeof(respBody),
-    (triggerCode == 'A' || triggerCode == 'M') ? 22000 : (triggerCode == 'L' ? 4000 : 10000)
+    (triggerCode == 'A' || triggerCode == 'M') ? 9500 : (triggerCode == 'L' ? 4000 : 8000)
   );
   client.stop();
 
@@ -680,7 +683,7 @@ void captureAndDispatchFrame(char triggerCode, float jarakSekarang) {
   }
   writeCurrentFrameSerialV2(triggerCode);
   if (wifiEnsureConnected(1500)) {
-    char verdict = cloudUploadCurrentFrame(triggerCode);
+    char verdict = cloudUploadCurrentFrame(triggerCode, jarakSekarang);
     if (verdict == 'V' || verdict == 'R') {
       executeCommandChar(verdict, jarakSekarang);
     }
@@ -862,8 +865,8 @@ void loop() {
       case STATE_VERIFYING:
         buzzerOff();
         if (cekHilangStabil(masihAdaPaket, sekarang)) {
-          // Jika benda sudah berada di kotak >= 0.6 dtk lalu langsung diambil sebelum AI selesai, tetap bunyikan alarm 25 dtk & foto bukti!
-          if (sekarang - waktuVerifikasiMulai >= 600) {
+          // Jika benda berada di kotak >= 0.35 dtk lalu langsung diambil sebelum AI selesai, tetap bunyikan alarm 25 dtk & foto bukti!
+          if (sekarang - waktuVerifikasiMulai >= 350) {
             waktuAlarmMulai = sekarang;
             setState(STATE_ALARM, jarak);
             tickAlarmSiren();
