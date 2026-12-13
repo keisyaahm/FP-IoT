@@ -342,6 +342,56 @@ export function balanceOv7670Tone(rgb, w, h) {
   return out;
 }
 
+export function computeVisualGrid(rgb, w, h) {
+  const gx = 12;
+  const gy = 16;
+  const nCells = gx * gy;
+  const sums = new Float64Array(nCells);
+  const cnts = new Uint32Array(nCells);
+  for (let y = 0; y < h; y++) {
+    const cy = Math.min(gy - 1, Math.floor((y * gy) / h));
+    for (let x = 0; x < w; x++) {
+      const cx = Math.min(gx - 1, Math.floor((x * gx) / w));
+      const p = (y * w + x) * 3;
+      const lum = (rgb[p] * 77 + rgb[p + 1] * 150 + rgb[p + 2] * 29) >> 8;
+      const idx = cy * gx + cx;
+      sums[idx] += lum;
+      cnts[idx]++;
+    }
+  }
+  const vals = new Float64Array(nCells);
+  let mean = 0;
+  for (let i = 0; i < nCells; i++) {
+    vals[i] = cnts[i] ? sums[i] / cnts[i] : 0;
+    mean += vals[i];
+  }
+  mean /= nCells;
+  const out = Buffer.alloc(nCells);
+  for (let i = 0; i < nCells; i++) {
+    // Store zero-mean luminance shifted by +128 so lighting shifts do not false-trigger
+    out[i] = Math.max(0, Math.min(255, Math.round(vals[i] - mean + 128)));
+  }
+  return out.toString("base64");
+}
+
+export function compareVisualGrid(b64A, b64B) {
+  if (!b64A || !b64B) return { mad: 0, changedRatio: 0 };
+  const a = Buffer.from(b64A, "base64");
+  const b = Buffer.from(b64B, "base64");
+  if (!a.length || a.length !== b.length) return { mad: 0, changedRatio: 0 };
+  let sumDiff = 0;
+  let changed = 0;
+  for (let i = 0; i < a.length; i++) {
+    const d = Math.abs(a[i] - b[i]);
+    sumDiff += d;
+    if (d >= 22) changed++;
+  }
+  return {
+    mad: sumDiff / a.length,
+    changedRatio: changed / a.length,
+  };
+}
+
 export function rotateRgb(rgb, w, h, deg) {
   const rot = (((Number(deg) || 0) % 360) + 360) % 360;
   if (rot === 0) return { rgb, width: w, height: h };
@@ -538,6 +588,8 @@ export async function ensureEspSchema(sql) {
   await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS pending_photo_kind TEXT NOT NULL DEFAULT ''`;
   await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_live_on BOOLEAN NOT NULL DEFAULT TRUE`;
   await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_live_last_ms BIGINT NOT NULL DEFAULT 0`;
+  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cam_ref_grid TEXT NOT NULL DEFAULT ''`;
+  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_lock_source TEXT NOT NULL DEFAULT ''`;
   espSchemaReady = true;
 }
 
@@ -890,7 +942,8 @@ export async function handleEspRequest(req, res, sql) {
     const body = await readJsonBody(req);
     const [prev] = await sql`
       SELECT esp_state, rotate, cloud_lock, cloud_lock_dist, cloud_last_shift_dist,
-             cloud_auth_until, cloud_alarm_until, pending_photo_kind, cloud_live_on, cloud_live_last_ms
+             cloud_auth_until, cloud_alarm_until, pending_photo_kind, cloud_live_on,
+             cloud_live_last_ms, cam_ref_grid, cloud_lock_source
       FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1
     `;
     const rawState = String(body.state || prev?.esp_state || "STANDBY").slice(0, 32);
@@ -933,14 +986,16 @@ export async function handleEspRequest(req, res, sql) {
     let pendingPhotoKind = String(prev?.pending_photo_kind || "");
     const cloudLiveOn = prev ? prev.cloud_live_on !== false : true;
     let cloudLiveLastMs = Number(prev?.cloud_live_last_ms || 0);
+    let cloudLockSource = String(prev?.cloud_lock_source || "");
     let autoCmds = "";
     let effectiveState = rawState;
 
     const objPresent = dist > 0 && (baseline <= 0 ? dist <= 35.0 : (baseline - dist) >= 4.0);
-    const isGone =
-      !objPresent ||
-      (cloudLockDist > 0 && dist >= cloudLockDist + 4.5) ||
-      rawState === "ALARM";
+    const sensorLocked = cloudLockSource === "both" || cloudLockSource === "sensor" || (cloudLockSource === "" && cloudLockDist > 0);
+    const isGoneBySensor =
+      sensorLocked &&
+      (!objPresent || (cloudLockDist > 0 && dist >= cloudLockDist + 4.5));
+    const isGone = isGoneBySensor || rawState === "ALARM";
 
     if (userCmds.includes("K")) {
       cloudLock = false;
@@ -948,6 +1003,7 @@ export async function handleEspRequest(req, res, sql) {
       cloudLastShiftDist = 0;
       cloudAuthUntil = 0;
       cloudAlarmUntil = 0;
+      cloudLockSource = "";
       effectiveState = "STANDBY";
     } else if (cloudAlarmUntil > nowMs) {
       // Kirim 6x 'B' (~2 detik bunyi per poll) agar buzzer bunyi terus 25 dtk tanpa bikin ESP32 putus/macet
@@ -958,43 +1014,55 @@ export async function handleEspRequest(req, res, sql) {
         cloudLock = true;
         cloudLockDist = dist;
         cloudLastShiftDist = dist;
+        cloudLockSource = "both";
       }
       if (isGone) {
         if (cloudAuthUntil > nowMs || rawState === "AUTHORIZED") {
-          // Authorized pickup!
           cloudLock = false;
           cloudLockDist = 0;
           cloudLastShiftDist = 0;
           cloudAuthUntil = 0;
+          cloudLockSource = "";
           effectiveState = "STANDBY";
           if (!userCmds.includes("C")) {
             pendingPhotoKind = "P";
             autoCmds += "C";
           }
         } else {
-          // UNAUTHORIZED REMOVAL -> bunyikan buzzer fisik + foto bukti + bunyi lagi!
+          // UNAUTHORIZED REMOVAL -> bunyikan buzzer fisik + foto bukti + sirine web 25 detik!
           cloudAlarmUntil = nowMs + 25000;
           cloudLock = false;
           cloudLockDist = 0;
           cloudLastShiftDist = 0;
+          cloudLockSource = "";
           effectiveState = "ALARM";
           pendingPhotoKind = "T";
           autoCmds += "BBBCBBB";
         }
       } else {
         effectiveState = cloudAuthUntil > nowMs ? "AUTHORIZED" : "PROTECTED";
-        // Detect parcel shift >= 2.5 cm -> auto-capture Paket Geser into Riwayat
-        if (dist > 0 && cloudLastShiftDist > 0 && Math.abs(dist - cloudLastShiftDist) >= 2.5 && !userCmds.includes("C")) {
+        // Sensor shift check (when parcel is under ultrasonic)
+        if (sensorLocked && dist > 0 && cloudLastShiftDist > 0 && Math.abs(dist - cloudLastShiftDist) >= 2.5 && !userCmds.includes("C")) {
           cloudLastShiftDist = dist;
-          pendingPhotoKind = "G";
+          cloudAlarmUntil = nowMs + 25000;
+          cloudLock = false;
+          cloudLockDist = 0;
+          cloudLockSource = "";
+          effectiveState = "ALARM";
+          pendingPhotoKind = "T";
+          autoCmds += "BBBCBBB";
+        } else if (!userCmds && !autoCmds && (nowMs - cloudLiveLastMs >= 4500)) {
+          // 45-deg CAMERA WATCH: cek perubahan/hilangnya paket via kamera tiap ~4.5 dtk (bekerja meski ultrasonik 90 deg!)
+          cloudLiveLastMs = nowMs;
+          pendingPhotoKind = "W";
           autoCmds += "C";
         }
       }
     } else if (objPresent && rawState !== "REJECTED_WAIT") {
-      // New parcel detected under sensor -> lock protection & snap arrival photo immediately!
       cloudLock = true;
       cloudLockDist = dist;
       cloudLastShiftDist = dist;
+      cloudLockSource = "both";
       effectiveState = "PROTECTED";
       if (!userCmds.includes("C")) {
         pendingPhotoKind = "A";
@@ -1002,8 +1070,8 @@ export async function handleEspRequest(req, res, sql) {
       }
     } else {
       effectiveState = rawState;
-      // CCTV Live diberi jeda 8 detik supaya pembacaan jarak ultrasonik tiap 3 detik TIDAK pernah macet!
-      if (cloudLiveOn && !userCmds && !autoCmds && (nowMs - cloudLiveLastMs >= 8000)) {
+      // Kamera pantau berkala tiap 6 detik: perbarui CCTV Live & deteksi paket baru yang masuk di depan kamera 45 deg!
+      if (cloudLiveOn && !userCmds && !autoCmds && (nowMs - cloudLiveLastMs >= 6000)) {
         cloudLiveLastMs = nowMs;
         pendingPhotoKind = "L";
         autoCmds += "C";
@@ -1016,13 +1084,13 @@ export async function handleEspRequest(req, res, sql) {
         sensor_ok, cam_ok, heap_kb, rssi, ip_addr,
         cloud_lock, cloud_lock_dist, cloud_last_shift_dist,
         cloud_auth_until, cloud_alarm_until, pending_photo_kind, cloud_live_last_ms,
-        updated_at
+        cloud_lock_source, updated_at
       ) VALUES (
         ${deviceId}, ${effectiveState}, ${dist}, ${baseline}, ${delta}, ${trig}, ${echo},
         ${sensorOk}, ${camOk}, ${heapKb}, ${rssi}, ${ipAddr},
         ${cloudLock}, ${cloudLockDist}, ${cloudLastShiftDist},
         ${cloudAuthUntil}, ${cloudAlarmUntil}, ${pendingPhotoKind}, ${cloudLiveLastMs},
-        NOW()
+        ${cloudLockSource}, NOW()
       )
       ON CONFLICT (device_id) DO UPDATE SET
         esp_state = EXCLUDED.esp_state,
@@ -1043,6 +1111,7 @@ export async function handleEspRequest(req, res, sql) {
         cloud_alarm_until = EXCLUDED.cloud_alarm_until,
         pending_photo_kind = EXCLUDED.pending_photo_kind,
         cloud_live_last_ms = EXCLUDED.cloud_live_last_ms,
+        cloud_lock_source = EXCLUDED.cloud_lock_source,
         updated_at = NOW()
     `;
 
@@ -1082,11 +1151,12 @@ export async function handleEspRequest(req, res, sql) {
     const rawBmp = await readRawBody(req);
     const rawTrigger = String(req.query?.trigger || "M").trim().toUpperCase().slice(0, 1) || "M";
     const [dev] = await sql`
-      SELECT rotate, dist, baseline, sensor_ok, pending_photo_kind
+      SELECT rotate, dist, baseline, sensor_ok, pending_photo_kind,
+             cloud_lock, cloud_auth_until, cam_ref_grid
       FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1
     `;
     const pendingKind = String(dev?.pending_photo_kind || "").trim().toUpperCase().slice(0, 1);
-    const triggerCode = (rawTrigger === "M" && pendingKind) ? pendingKind : rawTrigger;
+    let triggerCode = (rawTrigger === "M" && pendingKind) ? pendingKind : rawTrigger;
     if (pendingKind) {
       await sql`UPDATE pp_esp_state SET pending_photo_kind = '' WHERE device_id = ${deviceId}`;
     }
@@ -1102,48 +1172,129 @@ export async function handleEspRequest(req, res, sql) {
     const med = median3x3Rgb(decoded.rgb, decoded.width, decoded.height);
     const balanced = balanceOv7670Tone(med, decoded.width, decoded.height);
     const rotated = rotateRgb(balanced, decoded.width, decoded.height, rotateDeg);
+    const currentGrid = computeVisualGrid(rotated.rgb, rotated.width, rotated.height);
+    const prevGrid = String(dev?.cam_ref_grid || "");
+    const visDiff = compareVisualGrid(currentGrid, prevGrid);
     const compactPngBuf = encodePngRgb(rotated.rgb, rotated.width, rotated.height);
     const aiDataUrl = `data:image/png;base64,${compactPngBuf.toString("base64")}`;
     const upscaled = upscale2xRgb(rotated.rgb, rotated.width, rotated.height);
     const pngBuf = encodePngRgb(upscaled.rgb, upscaled.width, upscaled.height);
     const dataUrl = `data:image/png;base64,${pngBuf.toString("base64")}`;
 
+    const timeStr = nowWibTime();
+    const distStr = fmtDist(dev?.dist, dev?.baseline, dev?.sensor_ok);
+    const nowMs = Date.now();
+    const authUntil = Number(dev?.cloud_auth_until || 0);
+
+    // 45-deg CAMERA WATCH ('W') while PROTECTED: detect parcel shifted or removed visually!
+    if (triggerCode === "W") {
+      const movedOrGone = prevGrid && (visDiff.mad >= 15 || visDiff.changedRatio >= 0.22);
+      if (!movedOrGone) {
+        // Parcel still undisturbed -> just refresh live CCTV preview
+        await sql`
+          UPDATE pp_esp_state
+          SET repaired_pct = ${decoded.repairedPct},
+              live_photo_data = ${aiDataUrl},
+              live_photo_time = ${timeStr},
+              live_photo_seq = COALESCE(live_photo_seq, 0) + 1,
+              updated_at = NOW()
+          WHERE device_id = ${deviceId}
+        `;
+        return res.status(200).json({ ok: true, verdict: "W", live: true, mad: Math.round(visDiff.mad) });
+      }
+      if (authUntil > nowMs) {
+        // Authorized pickup detected visually by camera!
+        triggerCode = "P";
+        await sql`
+          UPDATE pp_esp_state
+          SET cloud_lock = FALSE, cloud_lock_dist = 0, cloud_last_shift_dist = 0,
+              cloud_auth_until = 0, cloud_lock_source = '', cam_ref_grid = ${currentGrid},
+              esp_state = 'STANDBY'
+          WHERE device_id = ${deviceId}
+        `;
+      } else {
+        // UNAUTHORIZED SHIFT OR REMOVAL DETECTED BY 45-DEG CAMERA -> FIRE BOTH BUZZER + WEB ALARM 25s!
+        triggerCode = "T";
+        const alarmUntil = nowMs + 25000;
+        await sql`
+          UPDATE pp_esp_state
+          SET cloud_alarm_until = ${alarmUntil}, cloud_lock = FALSE, cloud_lock_dist = 0,
+              cloud_last_shift_dist = 0, cloud_lock_source = '', cam_ref_grid = '',
+              esp_state = 'ALARM', live_photo_data = ${aiDataUrl}, live_photo_time = ${timeStr},
+              live_photo_seq = COALESCE(live_photo_seq, 0) + 1
+          WHERE device_id = ${deviceId}
+        `;
+        await sql`
+          INSERT INTO pp_esp_commands (device_id, cmd, note, consumed)
+          VALUES (${deviceId}, 'B', 'Alarm fisik buzzer (deteksi kamera 45 deg)', FALSE),
+                 (${deviceId}, 'B', 'Alarm fisik buzzer', FALSE),
+                 (${deviceId}, 'B', 'Alarm fisik buzzer', FALSE),
+                 (${deviceId}, 'B', 'Alarm fisik buzzer', FALSE),
+                 (${deviceId}, 'B', 'Alarm fisik buzzer', FALSE)
+        `;
+      }
+    }
+
+    // CCTV Live ('L') while STANDBY: if visual scene changed strongly, auto-check with AI for new parcel!
+    if (triggerCode === "L") {
+      const newObjVis = prevGrid && !dev?.cloud_lock && (visDiff.mad >= 17 || visDiff.changedRatio >= 0.26);
+      if (newObjVis) {
+        // Escalate Live frame to automatic arrival check ('A')!
+        triggerCode = "A";
+      } else {
+        await sql`
+          INSERT INTO pp_esp_state (
+            device_id, repaired_pct, live_photo_data, live_photo_time, live_photo_seq,
+            cam_ref_grid, updated_at
+          ) VALUES (
+            ${deviceId}, ${decoded.repairedPct}, ${aiDataUrl}, ${timeStr}, 1,
+            ${currentGrid}, NOW()
+          )
+          ON CONFLICT (device_id) DO UPDATE SET
+            repaired_pct = EXCLUDED.repaired_pct,
+            live_photo_data = EXCLUDED.live_photo_data,
+            live_photo_time = EXCLUDED.live_photo_time,
+            live_photo_seq = COALESCE(pp_esp_state.live_photo_seq, 0) + 1,
+            cam_ref_grid = CASE WHEN pp_esp_state.cam_ref_grid = '' THEN EXCLUDED.cam_ref_grid ELSE pp_esp_state.cam_ref_grid END,
+            updated_at = NOW()
+        `;
+        return res.status(200).json({ ok: true, verdict: "L", live: true, repaired_pct: decoded.repairedPct });
+      }
+    }
+
     const triggerNames = {
       A: "Otomatis saat benda masuk",
       G: "Otomatis saat paket bergeser",
-      T: "Bukti saat diambil tanpa izin",
+      T: "Bukti saat diambil / digeser tanpa izin",
       P: "Bukti setelah diambil dengan izin",
       K: "Otomatis setelah kalibrasi ulang",
       L: "Kamera Live (Wi-Fi)",
       M: "Diambil manual dari web",
     };
     const trigText = triggerNames[triggerCode] || `Trigger ${triggerCode}`;
-    const timeStr = nowWibTime();
-    const distStr = fmtDist(dev?.dist, dev?.baseline, dev?.sensor_ok);
 
-    if (triggerCode === "L" || triggerCode === "K") {
-      // Live CCTV stream ('L') & Kalibrasi ('K'): update tampilan live saja di pp_esp_state, TIDAK masuk ke pp_photos (Riwayat)!
-      const forcedState = triggerCode === "K" ? "STANDBY" : null;
+    if (triggerCode === "K") {
+      // Kalibrasi: simpan baseline visual kosong & perbarui tampilan live, TIDAK masuk ke Riwayat
       await sql`
         INSERT INTO pp_esp_state (
-          device_id, esp_state, repaired_pct, live_photo_data, live_photo_time, live_photo_seq, updated_at
+          device_id, esp_state, repaired_pct, live_photo_data, live_photo_time, live_photo_seq,
+          cam_ref_grid, cloud_lock, cloud_lock_source, updated_at
         ) VALUES (
-          ${deviceId}, ${forcedState || "STANDBY"}, ${decoded.repairedPct}, ${aiDataUrl}, ${timeStr}, 1, NOW()
+          ${deviceId}, 'STANDBY', ${decoded.repairedPct}, ${aiDataUrl}, ${timeStr}, 1,
+          ${currentGrid}, FALSE, '', NOW()
         )
         ON CONFLICT (device_id) DO UPDATE SET
-          esp_state = COALESCE(${forcedState}, pp_esp_state.esp_state),
+          esp_state = 'STANDBY',
           repaired_pct = EXCLUDED.repaired_pct,
           live_photo_data = EXCLUDED.live_photo_data,
           live_photo_time = EXCLUDED.live_photo_time,
           live_photo_seq = COALESCE(pp_esp_state.live_photo_seq, 0) + 1,
+          cam_ref_grid = EXCLUDED.cam_ref_grid,
+          cloud_lock = FALSE,
+          cloud_lock_source = '',
           updated_at = NOW()
       `;
-      return res.status(200).json({
-        ok: true,
-        verdict: triggerCode,
-        live: true,
-        repaired_pct: decoded.repairedPct,
-      });
+      return res.status(200).json({ ok: true, verdict: "K", live: true, repaired_pct: decoded.repairedPct });
     }
 
     if (triggerCode === "T" || triggerCode === "P" || triggerCode === "G") {
@@ -1278,7 +1429,9 @@ export async function handleEspRequest(req, res, sql) {
     `;
 
     const sensorHasObj = liveDist > 0 && (liveBase <= 0 ? liveDist <= 35.0 : (liveBase - liveDist) >= 4.0);
-    const shouldLock = Boolean(ai.is_package && sensorHasObj && (triggerCode === "A" || triggerCode === "M"));
+    // Lock protection WHENEVER AI sees a real parcel (even if parcel is in 45-deg camera view outside 90-deg ultrasonic!)
+    const shouldLock = Boolean(ai.is_package && (triggerCode === "A" || triggerCode === "M"));
+    const lockSource = shouldLock ? (sensorHasObj ? "both" : "camera") : "";
     await sql`
       UPDATE pp_esp_state
       SET ai_ok = ${ai.ok},
@@ -1289,8 +1442,10 @@ export async function handleEspRequest(req, res, sql) {
           ai_model = ${ai.model},
           ai_latency_ms = ${ai.latency_ms},
           cloud_lock = ${shouldLock},
-          cloud_lock_dist = CASE WHEN ${shouldLock} AND cloud_lock_dist <= 0 THEN ${liveDist} ELSE cloud_lock_dist END,
-          cloud_last_shift_dist = CASE WHEN ${shouldLock} AND cloud_last_shift_dist <= 0 THEN ${liveDist} ELSE cloud_last_shift_dist END,
+          cloud_lock_source = ${lockSource},
+          cam_ref_grid = ${currentGrid},
+          cloud_lock_dist = CASE WHEN ${shouldLock && sensorHasObj} THEN ${liveDist} ELSE 0 END,
+          cloud_last_shift_dist = CASE WHEN ${shouldLock && sensorHasObj} THEN ${liveDist} ELSE 0 END,
           esp_state = CASE WHEN ${shouldLock} THEN 'PROTECTED' WHEN ${!ai.is_package && triggerCode === "A"} THEN 'REJECTED_WAIT' ELSE esp_state END,
           updated_at = NOW()
       WHERE device_id = ${deviceId} AND last_photo_id = ${photoId}
@@ -1346,6 +1501,7 @@ export async function handleEspRequest(req, res, sql) {
       await sql`
         UPDATE pp_esp_state
         SET cloud_lock = FALSE, cloud_lock_dist = 0, cloud_last_shift_dist = 0,
+            cloud_lock_source = '', cam_ref_grid = '',
             cloud_auth_until = 0, cloud_alarm_until = 0, esp_state = 'STANDBY',
             pending_photo_kind = 'K'
         WHERE device_id = ${deviceId}

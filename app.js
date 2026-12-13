@@ -963,9 +963,12 @@ function render() {
   const markReadBtn = document.getElementById('mark-read-btn');
   if (markReadBtn) markReadBtn.disabled = unread === 0;
 
-  if (!state.alarmActive) {
+  if (!state.alarmActive || state.alarmMuted) {
     setTitleAlert(false);
     stopWebAlarmSiren();
+  } else if (!sirenTimer) {
+    startWebAlarmSiren(25000);
+    setTitleAlert(true, '⚠️ Paket Bergeser / Diambil Tanpa Izin!');
   }
   syncNotifPermissionBtn();
 
@@ -1415,6 +1418,12 @@ function getAudioCtx() {
   }
   return sharedAudioCtx;
 }
+['pointerdown', 'keydown'].forEach(ev => {
+  window.addEventListener(ev, () => {
+    const c = getAudioCtx();
+    if (c && c.state === 'suspended') c.resume().catch(() => {});
+  }, { passive: true });
+});
 
 function playBuzzerSound(freq = 2600, durMs = 450, pulses = 1, volume = 0.85) {
   try {
