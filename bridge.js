@@ -471,6 +471,9 @@
     if (trEl) trEl.textContent = `${samples} koreksi tersimpan`;
     if (setTr) setTr.textContent = `${samples} contoh`;
 
+    if (typeof data.cloud_live_on === 'boolean') {
+      state.liveCamOn = data.cloud_live_on;
+    }
     const es = data.esp_state || 'STANDBY';
     if (isCloudMode) {
       if (data.last_photo_id && data.last_photo_id !== lastCloudPhotoId && data.last_photo_data) {

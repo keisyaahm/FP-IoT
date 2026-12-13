@@ -617,26 +617,14 @@ async function runCloudVlm(dataUrl, memoryItems, sensorCtx = null) {
     lessonsBlock = `\nKoreksi: ${lines.join("; ")}`;
   }
 
-  const distNum = Number(sensorCtx?.dist || 0);
-  const baseNum = Number(sensorCtx?.baseline || 0);
-  const hasSolidSensorObj =
-    sensorCtx?.triggerCode === "A" &&
-    distNum > 0 &&
-    (baseNum <= 0 ? distNum <= 35 : (baseNum - distNum) >= 4.0);
-
-  const sensorHint = hasSolidSensorObj
-    ? `\nSensor HC-SR04 lurus ke bawah mendeteksi benda padat di ${distNum.toFixed(1)} cm (kamera OV7670 miring 45° ke depan sehingga paket bisa tampak di tepi bawah/agak buram).`
-    : "";
-
   const prompt =
-    "Cek foto kotak paket IoT (OV7670). " +
-    "PAKET(true): kardus, polymailer, amplop, bungkus belanja/makanan. " +
-    "BUKAN(false): hanya jika SANGAT JELAS bukan paket (tangan kosong, botol, hewan, lantai kosong)." +
-    sensorHint +
+    "Pemeriksa foto kamera OV7670 di kotak paket rumah. Nilai secara JUJUR dan OBJEKTIF apa yang benar-benar terlihat di foto.\n" +
+    "- is_package = true HANYA jika terlihat jelas wujud paket/kiriman (kotak kardus, bungkus polymailer/plastik paket, bubble wrap, amplop paket, kantong/kotak makanan).\n" +
+    "- is_package = false jika yang terlihat adalah area gelap/hitam polos, lantai/meja kosong, pantulan cahaya, dinding, tangan/orang, botol, HP, atau benda bukan paket." +
     lessonsBlock +
-    '\nJawab LANGSUNG JSON 1 baris tanpa teks lain: {"is_package":true,"confidence":0.9,"label":"2-3 kata","reason":"maks 10 kata"}';
+    '\nBalas HANYA JSON 1 baris valid dengan key is_package (boolean), confidence (0..1), label (string singkat), reason (1 kalimat singkat bahasa Indonesia).';
 
-  const models = Array.from(new Set([primary, "deepseek-v4.1-flash"]));
+  const models = Array.from(new Set([primary, "deepseek-v4.1-flash", "deepseek-flash"]));
   const t0 = Date.now();
   let lastErr = "";
 
@@ -644,7 +632,7 @@ async function runCloudVlm(dataUrl, memoryItems, sensorCtx = null) {
     try {
       const resp = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
-        signal: AbortSignal.timeout(4200),
+        signal: AbortSignal.timeout(9000),
         headers: {
           "Authorization": `Bearer ${apiKey}`,
           "Content-Type": "application/json",
@@ -652,7 +640,7 @@ async function runCloudVlm(dataUrl, memoryItems, sensorCtx = null) {
         body: JSON.stringify({
           model,
           temperature: 0.0,
-          max_tokens: 340,
+          max_tokens: 700,
           messages: [
             {
               role: "user",
@@ -680,23 +668,6 @@ async function runCloudVlm(dataUrl, memoryItems, sensorCtx = null) {
         continue;
       }
       const parsed = extractAiJson(String(content || ""));
-
-      // Sensor + Camera Fusion: ultrasonik mengarah lurus ke bawah, kamera miring 45° ke depan.
-      // Jika sensor jarak jelas mendeteksi benda padat dan kamera buram/gelap/ragu (< 82%), tetap lindungi paket!
-      const unclearPhoto = /gelap|buram|tidak jelas|tak jelas|siluet|kosong|cahaya/i.test(
-        `${parsed.label} ${parsed.reason}`
-      );
-      if (hasSolidSensorObj && !parsed.is_package && (parsed.confidence < 0.82 || unclearPhoto)) {
-        return {
-          ok: true,
-          is_package: true,
-          confidence: Math.max(0.76, parsed.confidence),
-          label: "Paket Terdeteksi (Sensor + Kamera)",
-          reason: `Sensor jarak mendeteksi benda di ${distNum.toFixed(1)} cm; proteksi aktif otomatis meski sudut kamera 45° agak gelap/terpotong.`,
-          model,
-          latency_ms: latencyMs,
-        };
-      }
 
       return {
         ok: true,
@@ -888,6 +859,7 @@ export async function handleEspRequest(req, res, sql) {
         live_photo_seq: livePhotoSeq,
         live_photo_data: livePhotoData,
         live_photo_time: dev.live_photo_time || "",
+        cloud_live_on: dev.cloud_live_on !== false,
         last_photo_trigger: dev.last_photo_trigger || "Menunggu snapshot OV7670",
         ai: {
           ok: dev.ai_ok !== false,
@@ -974,9 +946,9 @@ export async function handleEspRequest(req, res, sql) {
       cloudAlarmUntil = 0;
       effectiveState = "STANDBY";
     } else if (cloudAlarmUntil > nowMs) {
-      // Kirim 14x 'B' (~4.5 detik bunyi non-stop per poll) selama 25 detik penuh ke buzzer fisik GPIO 18!
+      // Kirim 6x 'B' (~2 detik bunyi per poll) agar buzzer bunyi terus 25 dtk tanpa bikin ESP32 putus/macet
       effectiveState = "ALARM";
-      autoCmds += "BBBBBBBBBBBBBB";
+      autoCmds += "BBBBBB";
     } else if (cloudLock || rawState === "PROTECTED") {
       if (!cloudLock && dist > 0) {
         cloudLock = true;
@@ -996,14 +968,14 @@ export async function handleEspRequest(req, res, sql) {
             autoCmds += "C";
           }
         } else {
-          // UNAUTHORIZED REMOVAL -> langsung bunyikan buzzer fisik keras + foto bukti + bunyi lagi!
+          // UNAUTHORIZED REMOVAL -> bunyikan buzzer fisik + foto bukti + bunyi lagi!
           cloudAlarmUntil = nowMs + 25000;
           cloudLock = false;
           cloudLockDist = 0;
           cloudLastShiftDist = 0;
           effectiveState = "ALARM";
           pendingPhotoKind = "T";
-          autoCmds += "BBBBBBCBBBBBB";
+          autoCmds += "BBBCBBB";
         }
       } else {
         effectiveState = cloudAuthUntil > nowMs ? "AUTHORIZED" : "PROTECTED";
@@ -1026,8 +998,8 @@ export async function handleEspRequest(req, res, sql) {
       }
     } else {
       effectiveState = rawState;
-      // Always-on CCTV Live stream (~3.5s/frame, does NOT enter Riwayat!)
-      if (cloudLiveOn && !userCmds && !autoCmds && (nowMs - cloudLiveLastMs >= 3500)) {
+      // CCTV Live diberi jeda 8 detik supaya pembacaan jarak ultrasonik tiap 3 detik TIDAK pernah macet!
+      if (cloudLiveOn && !userCmds && !autoCmds && (nowMs - cloudLiveLastMs >= 8000)) {
         cloudLiveLastMs = nowMs;
         pendingPhotoKind = "L";
         autoCmds += "C";
