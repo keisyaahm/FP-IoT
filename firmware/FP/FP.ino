@@ -46,14 +46,19 @@ const uint8_t STAT_MAGIC[8]     = {0xAA, 0x55, 'S', 'T', 'A', 'T', '\r', '\n'};
 
 // ================= PARAMETER DETEKSI PAKETPROOF (RESPON CEPAT & ALARM NYARING) =================
 const float SELISIH_PAKET_CM           = 4.0;   // Sensitif untuk paket tipis maupun kardus
+const float HILANG_NAIK_CM             = 4.5;   // Jika jarak naik >= 4.5 cm dari posisi paket awal -> paket dianggap HILANG!
+const float GESER_CM                   = 2.0;   // Jika paket bergeser >= 2.0 cm saat dijaga -> otomatis foto bukti geser!
 const float MAX_BASELINE_CM            = 120.0; // Empty distance beyond this (or OOR/0) -> zero-baseline mode
 const float OPEN_AIR_TRIGGER_CM        = 35.0;  // Object trigger distance when baseline == 0 (open-air)
 const float GERAK_TOLERANSI_CM         = 10.0;  // Tidak perlu tunggu diam lama
 const unsigned long STABIL_MS          = 120;   // INSTAN: begitu benda terdeteksi (~0.12 dtk) langsung jepret foto!
-const unsigned long HILANG_DEBOUNCE_MS = 100;   // INSTAN: begitu paket diangkat (~0.1 dtk) langsung bunyi alarm!
+const unsigned long HILANG_DEBOUNCE_MS = 100;   // INSTAN: begitu paket diangkat (~0.1 dtk) langsung bunyi alarm 25 detik!
+const unsigned long GESER_COOLDOWN_MS  = 3500;  // Jeda antar foto paket bergeser agar tidak spam
+const unsigned long LIVE_INTERVAL_MS   = 2200;  // Interval frame Mode Live (~2.2 detik/frame via Wi-Fi)
+const unsigned long LIVE_AUTO_STOP_MS  = 180000;// Auto-mati Mode Live setelah 3 menit agar hemat kuota
 const unsigned long VERIFY_TIMEOUT_MS  = 6000;  // Maksimal 6 dtk tunggu AI, setelah itu otomatis aktifkan proteksi
 const unsigned long IZIN_TIMEOUT_MS    = 60000;
-const unsigned long ALARM_DURASI_MS    = 25000; // Alarm nyaring lebih lama: 25 detik penuh!
+const unsigned long ALARM_DURASI_MS    = 25000; // Alarm nyaring penuh 25 detik!
 const unsigned long TELEMETRY_MS       = 400;
 
 enum SystemState {
@@ -69,15 +74,21 @@ enum SystemState {
 SystemState currentState = STATE_STANDBY;
 float jarakBaseline = 0.0;
 float jarakStabilRef = 0.0;
+float jarakPaketAwal = 0.0;
+float jarakTerakhirSnap = 0.0;
 
 unsigned long waktuMulaiDeteksi    = 0;
 unsigned long waktuVerifikasiMulai = 0;
 unsigned long waktuIzinMulai       = 0;
 unsigned long waktuAlarmMulai      = 0;
 unsigned long waktuHilangMulai     = 0;
+unsigned long waktuGeserTerakhir   = 0;
+unsigned long waktuLiveMulai       = 0;
+unsigned long waktuLiveFrame       = 0;
 unsigned long waktuTelemetry       = 0;
 unsigned long waktuCloudTelemetry  = 0;
 bool trackingHilang                = false;
+bool liveStreamOn                  = false;
 bool cloudTelemetryDirty           = false;
 bool cameraReady                   = false;
 
@@ -301,6 +312,16 @@ bool deteksiObjek(float jarak) {
     return jarak <= OPEN_AIR_TRIGGER_CM;
   }
   return (jarakBaseline - jarak) >= SELISIH_PAKET_CM;
+}
+
+// Cek apakah paket yang sudah terkunci masih berada di kotak (tahan terhadap baseline kurang pas)
+bool paketMasihAda(float jarak) {
+  if (jarak <= 0.0f) return false;
+  if (!deteksiObjek(jarak)) return false;
+  if (jarakPaketAwal > 0.0f && jarak >= (jarakPaketAwal + HILANG_NAIK_CM)) {
+    return false;
+  }
+  return true;
 }
 
 // ================= PROTOKOL USB SERIAL BINER =================
@@ -644,9 +665,10 @@ void cloudSendTelemetryAndPoll(float jarak) {
 
 void captureAndDispatchFrame(char triggerCode, float jarakSekarang) {
   bool sccbOk = camera->checkAndEnsureMode(true);
-  // Buang 4 frame awal agar AEC/AGC OV7670 menyesuaikan cahaya objek saat ini (jauh/dekat)
+  // Mode Live pakai 2 frame agar gesit (~2 dtk); mode event/foto pakai 5 frame agar AEC/AGC benar-benar stabil
+  int settleFrames = (triggerCode == 'L') ? 2 : 5;
   bool frameOk = false;
-  for (int f = 0; f < 5; f++) {
+  for (int f = 0; f < settleFrames; f++) {
     tickAlarmSiren();
     frameOk = camera->oneFrame();
     if (!frameOk) break;
@@ -692,6 +714,10 @@ bool cekHilangStabil(bool adaObjek, unsigned long sekarang) {
 void executeCommandChar(char cmd, float jarakSekarang) {
   if (cmd == 'V' || cmd == 'v') {
     if (currentState == STATE_VERIFYING || currentState == STATE_REJECTED_WAIT) {
+      if (jarakPaketAwal <= 0.0f && jarakSekarang > 0.0f) {
+        jarakPaketAwal = jarakSekarang;
+        jarakTerakhirSnap = jarakSekarang;
+      }
       setState(STATE_PROTECTED, jarakSekarang);
       buzzerVerified();
     }
@@ -711,16 +737,25 @@ void executeCommandChar(char cmd, float jarakSekarang) {
     }
   } else if (cmd == 'c' || cmd == 'C') {
     captureAndDispatchFrame('M', jarakSekarang);
+  } else if (cmd == 'l' || cmd == 'L') {
+    liveStreamOn = true;
+    waktuLiveMulai = millis();
+    waktuLiveFrame = 0; // Langsung ambil frame live pertama
+  } else if (cmd == 's' || cmd == 'S') {
+    liveStreamOn = false;
   } else if (cmd == 'b' || cmd == 'B') {
     if (currentState != STATE_ALARM) {
       buzzerReady();
     }
   } else if (cmd == 'k' || cmd == 'K') {
     buzzerOff();
+    liveStreamOn = false;
     if (!ultrasonicFound) {
       deteksiPinUltrasonik();
     }
     kalibrasiBaseline();
+    jarakPaketAwal = 0.0f;
+    jarakTerakhirSnap = 0.0f;
     currentState = STATE_STANDBY;
     trackingHilang = false;
     sendTelemetry(jarakBaseline);
@@ -791,14 +826,19 @@ void loop() {
     if (sekarang - waktuAlarmMulai >= ALARM_DURASI_MS) {
       buzzerOff();
       kalibrasiBaseline();
+      jarakPaketAwal = 0.0f;
+      jarakTerakhirSnap = 0.0f;
       setState(STATE_STANDBY, jarakBaseline);
     }
   } else {
     bool adaObjek = deteksiObjek(jarak);
+    bool masihAdaPaket = paketMasihAda(jarak);
 
     switch (currentState) {
       case STATE_STANDBY:
         buzzerOff();
+        jarakPaketAwal = 0.0f;
+        jarakTerakhirSnap = 0.0f;
         if (adaObjek) {
           waktuMulaiDeteksi = sekarang;
           jarakStabilRef = jarak;
@@ -810,7 +850,10 @@ void loop() {
         if (!adaObjek) {
           setState(STATE_STANDBY, jarak);
         } else if (sekarang - waktuMulaiDeteksi >= STABIL_MS) {
-          // Langsung jepret & kirim foto begitu benda terdeteksi tanpa perlu klik tombol!
+          // Kunci jarak awal paket lalu langsung jepret & kirim foto tanpa perlu klik tombol!
+          jarakPaketAwal = jarak;
+          jarakTerakhirSnap = jarak;
+          waktuGeserTerakhir = sekarang;
           setState(STATE_VERIFYING, jarak);
           waktuVerifikasiMulai = sekarang;
           buzzerSnap();
@@ -820,14 +863,15 @@ void loop() {
 
       case STATE_VERIFYING:
         buzzerOff();
-        if (cekHilangStabil(adaObjek, sekarang)) {
-          // Jika benda sudah cukup lama berada di kotak lalu langsung diambil sebelum AI selesai, tetap bunyikan alarm & foto bukti!
-          if (sekarang - waktuVerifikasiMulai >= 800) {
+        if (cekHilangStabil(masihAdaPaket, sekarang)) {
+          // Jika benda sudah berada di kotak >= 0.6 dtk lalu langsung diambil sebelum AI selesai, tetap bunyikan alarm 25 dtk & foto bukti!
+          if (sekarang - waktuVerifikasiMulai >= 600) {
             waktuAlarmMulai = sekarang;
             setState(STATE_ALARM, jarak);
             tickAlarmSiren();
             captureAndDispatchFrame('T', jarak);
           } else {
+            jarakPaketAwal = 0.0f;
             setState(STATE_STANDBY, jarak);
           }
         } else if (sekarang - waktuVerifikasiMulai >= VERIFY_TIMEOUT_MS) {
@@ -840,28 +884,39 @@ void loop() {
       case STATE_REJECTED_WAIT:
         buzzerOff();
         if (cekHilangStabil(adaObjek, sekarang)) {
+          jarakPaketAwal = 0.0f;
           setState(STATE_STANDBY, jarak);
         }
         break;
 
       case STATE_PROTECTED:
         buzzerOff();
-        if (cekHilangStabil(adaObjek, sekarang)) {
-          // Nyalakan sirine SEDETIK ITU JUGA dan tetap berbunyi selama memotret & upload bukti pencurian!
+        if (cekHilangStabil(masihAdaPaket, sekarang)) {
+          // PAKET HILANG / DIAMBIL TANPA IZIN -> langsung sirine 25 detik penuh + foto bukti pencurian!
           waktuAlarmMulai = sekarang;
           setState(STATE_ALARM, jarak);
           tickAlarmSiren();
           captureAndDispatchFrame('T', jarak);
+        } else if (jarak > 0.0f && jarakTerakhirSnap > 0.0f &&
+                   fabsf(jarak - jarakTerakhirSnap) >= GESER_CM &&
+                   (sekarang - waktuGeserTerakhir >= GESER_COOLDOWN_MS)) {
+          // PAKET BERGESER / TERSENTUH -> otomatis foto bukti pergeseran!
+          jarakTerakhirSnap = jarak;
+          waktuGeserTerakhir = sekarang;
+          buzzerSnap();
+          captureAndDispatchFrame('G', jarak);
         }
         break;
 
       case STATE_AUTHORIZED:
         buzzerOff();
-        if (cekHilangStabil(adaObjek, sekarang)) {
+        if (cekHilangStabil(masihAdaPaket, sekarang)) {
           buzzerPickupDone();
           captureAndDispatchFrame('P', jarak);
           delay(800);
           kalibrasiBaseline();
+          jarakPaketAwal = 0.0f;
+          jarakTerakhirSnap = 0.0f;
           setState(STATE_STANDBY, jarakBaseline);
         } else if (sekarang - waktuIzinMulai >= IZIN_TIMEOUT_MS) {
           setState(STATE_PROTECTED, jarak);
@@ -871,6 +926,17 @@ void loop() {
 
       case STATE_ALARM:
         break;
+    }
+
+    // Mode Kamera Live: kirim frame baru otomatis setiap ~2.2 detik tanpa mengganggu deteksi paket/alarm
+    if (liveStreamOn) {
+      if (sekarang - waktuLiveMulai >= LIVE_AUTO_STOP_MS) {
+        liveStreamOn = false;
+      } else if (currentState != STATE_DETECTING && currentState != STATE_ALARM &&
+                 (waktuLiveFrame == 0 || (sekarang - waktuLiveFrame >= LIVE_INTERVAL_MS))) {
+        waktuLiveFrame = sekarang;
+        captureAndDispatchFrame('L', jarak);
+      }
     }
   }
 

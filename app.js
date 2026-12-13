@@ -811,6 +811,17 @@ function render() {
     snapBtn.title = !isConn ? 'Hubungkan kotak paket dulu untuk mengambil foto' :
       state.aiAnalyzing ? 'Sedang mengambil & memeriksa foto...' : 'Ambil foto baru dari kamera kotak';
   }
+  const liveBtn = document.getElementById('btn-live-cam');
+  if (liveBtn) {
+    if (!isConn && state.liveCamOn) state.liveCamOn = false;
+    liveBtn.disabled = !isConn;
+    liveBtn.textContent = state.liveCamOn ? '● Live Aktif (Matikan)' : 'Mode Live: OFF';
+    liveBtn.classList.toggle('btn-active-on', Boolean(state.liveCamOn));
+    liveBtn.classList.toggle('btn-secondary', !state.liveCamOn);
+    liveBtn.title = isConn
+      ? 'Nyalakan pembaruan foto otomatis tiap ~2 detik dari kamera OV7670'
+      : 'Hubungkan kotak paket dulu untuk menyalakan Mode Live';
+  }
   const hasVerifiablePhoto = Boolean(state.realPhotoUrl || state.packagePresent || state.foreignObject);
   const trPkg = document.getElementById('btn-train-pkg');
   const trNon = document.getElementById('btn-train-nonpkg');

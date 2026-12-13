@@ -1097,14 +1097,30 @@
     });
   }
 
+  const btnLive = document.getElementById('btn-live-cam');
+  if (btnLive) {
+    btnLive.addEventListener('click', () => {
+      if (!(serialConnected || cloudEspOnline)) return;
+      state.liveCamOn = !state.liveCamOn;
+      if (state.liveCamOn) {
+        sendEspCommand('L', 'Mode Live kamera OV7670 diaktifkan (~2 dtk/frame)');
+      } else {
+        sendEspCommand('S', 'Mode Live kamera dimatikan');
+      }
+      if (typeof render === 'function') render();
+    });
+  }
+
   ['ctrl-reset-btn', 'reset-alarm-btn'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', () => {
       if (serialConnected || cloudEspOnline) {
+        state.liveCamOn = false;
         const msg = id === 'reset-alarm-btn'
           ? 'Kalibrasi ulang baseline & otomatis ambil foto kotak'
           : 'Reset alarm, kalibrasi ulang & ambil foto kotak';
         sendEspCommand('K', msg);
+        if (typeof render === 'function') render();
       }
     });
   });
