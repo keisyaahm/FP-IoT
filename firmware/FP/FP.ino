@@ -122,6 +122,13 @@ void buzzerInit() {
   buzzerCurrentFreq = 0;
 }
 
+void buzzerFullHigh() {
+  // 100% DC HIGH -> bikin Active Buzzer bunyi di volume MAKSIMAL!
+  ledc_set_duty(BUZZER_MODE, BUZZER_CHANNEL, 1023);
+  ledc_update_duty(BUZZER_MODE, BUZZER_CHANNEL);
+  buzzerCurrentFreq = 1;
+}
+
 void buzzerTone(uint32_t freqHz) {
   if (freqHz == 0) {
     if (buzzerCurrentFreq != 0) {
@@ -144,8 +151,11 @@ void buzzerOff() {
 }
 
 void playToneStep(uint32_t freqHz, unsigned long onMs, unsigned long pauseMs = 0) {
+  // Bunyi keras baik untuk Active Buzzer (DC HIGH) maupun Passive Buzzer (PWM)
+  buzzerFullHigh();
+  delay(onMs / 2);
   buzzerTone(freqHz);
-  delay(onMs);
+  delay(onMs - (onMs / 2));
   buzzerOff();
   if (pauseMs > 0) delay(pauseMs);
 }
@@ -187,10 +197,14 @@ void buzzerRearm() {
 
 void tickAlarmSiren() {
   if (currentState != STATE_ALARM) return;
-  if ((millis() / 180) % 2 == 0) {
-    buzzerTone(3100);
+  // Pola sirine dual-mode: DC HIGH 100% (Active Buzzer maksimal) + 2800 Hz PWM (Passive Buzzer maksimal) + jeda singkat
+  unsigned long phase = (millis() / 160) % 3;
+  if (phase == 0) {
+    buzzerFullHigh();
+  } else if (phase == 1) {
+    buzzerTone(2800);
   } else {
-    buzzerTone(2400);
+    buzzerOff();
   }
 }
 

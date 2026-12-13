@@ -636,7 +636,7 @@ async function runCloudVlm(dataUrl, memoryItems, sensorCtx = null) {
     try {
       const resp = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
-        signal: AbortSignal.timeout(6500),
+        signal: AbortSignal.timeout(4200),
         headers: {
           "Authorization": `Bearer ${apiKey}`,
           "Content-Type": "application/json",
