@@ -1029,9 +1029,11 @@ export async function handleEspRequest(req, res, sql) {
     if (!cloudLock && rawState !== "PROTECTED" && dist > 2.0 && dist <= 120.0 && dist > cloudEmptyDist) {
       cloudEmptyDist = dist;
     }
+    const isRejectedWait = rawState === "REJECTED_WAIT" || prev?.esp_state === "REJECTED_WAIT";
     const effBaseline = Math.max(baseline > 0 ? baseline : 0, cloudEmptyDist > 0 ? cloudEmptyDist : 0);
     const objPresent = dist > 0 && (effBaseline <= 0 ? dist <= 35.0 : (effBaseline - dist) >= 4.0);
     const sensorLocked = cloudLockDist > 0 && (cloudLockSource === "both" || cloudLockSource === "sensor" || cloudLockSource === "");
+    const cameraWatchEnabled = cloudLockSource === "camera" || cloudLockSource === "both";
     const isGoneBySensor =
       sensorLocked &&
       (dist <= 0 || dist >= cloudLockDist + 4.0);
@@ -1092,26 +1094,30 @@ export async function handleEspRequest(req, res, sql) {
           effectiveState = "ALARM";
           pendingPhotoKind = "T";
           autoCmds += "BBBCBBB";
-        } else if (!userCmds && !autoCmds && (nowMs - cloudLiveLastMs >= 5000)) {
-          // 45-deg CAMERA WATCH: cek perubahan/hilangnya paket via kamera tiap ~5 dtk (bekerja meski ultrasonik 90 deg!)
+        } else if (cameraWatchEnabled && !userCmds && !autoCmds && (nowMs - cloudLiveLastMs >= 5000)) {
+          // 45-deg CAMERA WATCH: hanya aktif jika paket dikunci lewat kamera (tidak menghambat kecepatan ultrasonik!)
           cloudLiveLastMs = nowMs;
           pendingPhotoKind = "W";
           autoCmds += "C";
         }
       }
-    } else if (objPresent && rawState !== "REJECTED_WAIT") {
+    } else if (objPresent && isRejectedWait) {
+      // Benda non-paket masih di kotak: tetap abaikan sampai diambil, jangan spam foto AI
+      effectiveState = "REJECTED_WAIT";
+    } else if (objPresent) {
+      // ULTRASONIK DETECT DULU (jarak turun >= 4 cm), BARU perintahkan kamera memotret & cek AI!
       cloudLock = true;
       cloudLockDist = dist;
       cloudLastShiftDist = dist;
-      cloudLockSource = "both";
+      cloudLockSource = "sensor";
       effectiveState = "PROTECTED";
       if (!userCmds.includes("C")) {
         pendingPhotoKind = "A";
         autoCmds += "CV";
       }
     } else {
-      effectiveState = rawState;
-      // Kamera pantau berkala tiap 8.5 detik agar ESP32 punya banyak jeda untuk update jarak ultrasonik dengan cepat!
+      effectiveState = "STANDBY";
+      // Kamera Live hanya memperbarui preview (tidak memicu foto AI sebelum ultrasonik mendeteksi jarak benda)
       if (cloudLiveOn && !userCmds && !autoCmds && (nowMs - cloudLiveLastMs >= 8500)) {
         cloudLiveLastMs = nowMs;
         pendingPhotoKind = "L";
@@ -1280,31 +1286,25 @@ export async function handleEspRequest(req, res, sql) {
       }
     }
 
-    // CCTV Live ('L') while STANDBY: if visual scene changed strongly, auto-check with AI for new parcel!
+    // CCTV Live ('L') while STANDBY: pure live preview only! Wait for ultrasonic distance drop before AI photo check.
     if (triggerCode === "L") {
-      const newObjVis = prevGrid && !dev?.cloud_lock && (visDiff.mad >= 17 || visDiff.changedRatio >= 0.26);
-      if (newObjVis) {
-        // Escalate Live frame to automatic arrival check ('A')!
-        triggerCode = "A";
-      } else {
-        await sql`
-          INSERT INTO pp_esp_state (
-            device_id, repaired_pct, live_photo_data, live_photo_time, live_photo_seq,
-            cam_ref_grid, updated_at
-          ) VALUES (
-            ${deviceId}, ${decoded.repairedPct}, ${liveDataUrl}, ${timeStr}, 1,
-            ${currentGrid}, NOW()
-          )
-          ON CONFLICT (device_id) DO UPDATE SET
-            repaired_pct = EXCLUDED.repaired_pct,
-            live_photo_data = EXCLUDED.live_photo_data,
-            live_photo_time = EXCLUDED.live_photo_time,
-            live_photo_seq = COALESCE(pp_esp_state.live_photo_seq, 0) + 1,
-            cam_ref_grid = CASE WHEN pp_esp_state.cam_ref_grid = '' THEN EXCLUDED.cam_ref_grid ELSE pp_esp_state.cam_ref_grid END,
-            updated_at = NOW()
-        `;
-        return res.status(200).json({ ok: true, verdict: "L", live: true, repaired_pct: decoded.repairedPct });
-      }
+      await sql`
+        INSERT INTO pp_esp_state (
+          device_id, repaired_pct, live_photo_data, live_photo_time, live_photo_seq,
+          cam_ref_grid, updated_at
+        ) VALUES (
+          ${deviceId}, ${decoded.repairedPct}, ${liveDataUrl}, ${timeStr}, 1,
+          ${currentGrid}, NOW()
+        )
+        ON CONFLICT (device_id) DO UPDATE SET
+          repaired_pct = EXCLUDED.repaired_pct,
+          live_photo_data = EXCLUDED.live_photo_data,
+          live_photo_time = EXCLUDED.live_photo_time,
+          live_photo_seq = COALESCE(pp_esp_state.live_photo_seq, 0) + 1,
+          cam_ref_grid = CASE WHEN pp_esp_state.cam_ref_grid = '' THEN EXCLUDED.cam_ref_grid ELSE pp_esp_state.cam_ref_grid END,
+          updated_at = NOW()
+      `;
+      return res.status(200).json({ ok: true, verdict: "L", live: true, repaired_pct: decoded.repairedPct });
     }
 
     const triggerNames = {
@@ -1458,7 +1458,7 @@ export async function handleEspRequest(req, res, sql) {
 
     const hasLiveDist = liveDist > 0;
     const shouldLock = Boolean(ai.is_package && (triggerCode === "A" || triggerCode === "M"));
-    const lockSource = shouldLock ? (hasLiveDist ? "both" : "camera") : "";
+    const lockSource = shouldLock ? (triggerCode === "A" ? (hasLiveDist ? "sensor" : "camera") : (hasLiveDist ? "both" : "camera")) : "";
     const verdictChar = ai.is_package ? "V" : "R";
     const confPct = Math.round(ai.confidence * 100);
     const verdictTxt = ai.is_package ? "Paket" : "Bukan Paket";
