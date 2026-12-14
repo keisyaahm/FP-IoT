@@ -1005,7 +1005,7 @@ export async function handleEspRequest(req, res, sql) {
       sql`
         SELECT esp_state, rotate, cloud_lock, cloud_lock_dist, cloud_last_shift_dist,
                cloud_auth_until, cloud_alarm_until, pending_photo_kind, cloud_live_on,
-               cloud_live_last_ms, cam_ref_grid, cloud_lock_source, cloud_empty_dist
+               cloud_live_last_ms, cam_ref_grid, cloud_lock_source, cloud_empty_dist, updated_at
         FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1
       `,
       sql`
@@ -1055,6 +1055,11 @@ export async function handleEspRequest(req, res, sql) {
     if (!cloudLock && rawState !== "PROTECTED" && dist > 2.0 && dist <= 120.0 && dist > cloudEmptyDist) {
       cloudEmptyDist = dist;
     }
+    const prevUpdatedMs = prev?.updated_at ? new Date(prev.updated_at).getTime() : 0;
+    const isVerifying =
+      (rawState === "VERIFYING" || prev?.esp_state === "VERIFYING") &&
+      pendingPhotoKind === "A" &&
+      (nowMs - prevUpdatedMs < 20000);
     const isRejectedWait = rawState === "REJECTED_WAIT" || prev?.esp_state === "REJECTED_WAIT";
     const effBaseline = Math.max(baseline > 0 ? baseline : 0, cloudEmptyDist > 0 ? cloudEmptyDist : 0);
     const objPresent = dist > 0 && (effBaseline <= 0 ? dist <= 35.0 : (effBaseline - dist) >= 4.0);
@@ -1110,8 +1115,16 @@ export async function handleEspRequest(req, res, sql) {
         }
       } else {
         effectiveState = cloudAuthUntil > nowMs ? "AUTHORIZED" : "PROTECTED";
-        // Sensor shift check (when parcel is under ultrasonic)
-        if (sensorLocked && dist > 0 && cloudLastShiftDist > 0 && Math.abs(dist - cloudLastShiftDist) >= 2.5 && !userCmds.includes("C")) {
+        // Sensor shift check (when parcel is confirmed and not authorized for pickup)
+        if (
+          cloudAuthUntil <= nowMs &&
+          rawState !== "AUTHORIZED" &&
+          sensorLocked &&
+          dist > 0 &&
+          cloudLastShiftDist > 0 &&
+          Math.abs(dist - cloudLastShiftDist) >= 4.0 &&
+          !userCmds.includes("C")
+        ) {
           cloudLastShiftDist = dist;
           cloudAlarmUntil = nowMs + 25000;
           cloudLock = false;
@@ -1130,19 +1143,27 @@ export async function handleEspRequest(req, res, sql) {
     } else if (objPresent && isRejectedWait) {
       // Benda non-paket masih di kotak: tetap abaikan sampai diambil, jangan spam foto AI
       effectiveState = "REJECTED_WAIT";
+    } else if (objPresent && isVerifying) {
+      // Menunggu hasil verifikasi AI untuk foto benda baru — jangan kunci/alarm dulu & jangan spam 'C'
+      effectiveState = "VERIFYING";
+      cloudLock = false;
+      cloudLockDist = 0;
+      cloudLastShiftDist = 0;
+      cloudLockSource = "";
     } else if (objPresent) {
-      // ULTRASONIK DETECT DULU (jarak turun >= 4 cm), BARU perintahkan kamera memotret & cek AI!
-      cloudLock = true;
-      cloudLockDist = dist;
-      cloudLastShiftDist = dist;
-      cloudLockSource = "sensor";
-      effectiveState = "PROTECTED";
+      // ULTRASONIK DETECT DULU (jarak turun >= 4 cm) -> masuk VERIFYING & minta foto AI (BELUM PROTECTED / BELUM ALARM!)
+      cloudLock = false;
+      cloudLockDist = 0;
+      cloudLastShiftDist = 0;
+      cloudLockSource = "";
+      effectiveState = "VERIFYING";
       if (!userCmds.includes("C")) {
         pendingPhotoKind = "A";
-        autoCmds += "CV";
+        autoCmds += "C";
       }
     } else {
       effectiveState = "STANDBY";
+      if (pendingPhotoKind === "A") pendingPhotoKind = "";
       // Kamera Live hanya memperbarui preview (tidak memicu foto AI sebelum ultrasonik mendeteksi jarak benda)
       if (cloudLiveOn && !userCmds && !autoCmds && (nowMs - cloudLiveLastMs >= 8500)) {
         cloudLiveLastMs = nowMs;
