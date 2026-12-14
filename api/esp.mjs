@@ -1511,6 +1511,8 @@ export async function handleEspRequest(req, res, sql) {
     const hasLiveDist = liveDist > 0;
     const shouldLock = Boolean(ai.is_package && (triggerCode === "A" || triggerCode === "M"));
     const lockSource = shouldLock ? (triggerCode === "A" ? (hasLiveDist ? "sensor" : "camera") : (hasLiveDist ? "both" : "camera")) : "";
+    const nextLockDist = shouldLock && hasLiveDist ? Number(liveDist) : 0;
+    const nextEspState = shouldLock ? "PROTECTED" : (!ai.is_package && triggerCode === "A" ? "REJECTED_WAIT" : null);
     const verdictChar = ai.is_package ? "V" : "R";
     const confPct = Math.round(ai.confidence * 100);
     const verdictTxt = ai.is_package ? "Paket" : "Bukan Paket";
@@ -1538,9 +1540,10 @@ export async function handleEspRequest(req, res, sql) {
             cloud_lock = ${shouldLock},
             cloud_lock_source = ${lockSource},
             cam_ref_grid = ${currentGrid},
-            cloud_lock_dist = CASE WHEN ${shouldLock && hasLiveDist} THEN ${liveDist} ELSE 0 END,
-            cloud_last_shift_dist = CASE WHEN ${shouldLock && hasLiveDist} THEN ${liveDist} ELSE 0 END,
-            esp_state = CASE WHEN ${shouldLock} THEN 'PROTECTED' WHEN ${!ai.is_package && triggerCode === "A"} THEN 'REJECTED_WAIT' ELSE esp_state END,
+            cloud_lock_dist = ${nextLockDist},
+            cloud_last_shift_dist = ${nextLockDist},
+            pending_photo_kind = '',
+            esp_state = COALESCE(${nextEspState}, esp_state),
             updated_at = NOW()
         WHERE device_id = ${deviceId} AND last_photo_id = ${photoId}
       `,
