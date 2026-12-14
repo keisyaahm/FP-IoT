@@ -520,100 +520,107 @@ let espSchemaReady = false;
 
 export async function ensureEspSchema(sql) {
   if (espSchemaReady) return;
-  await sql`
-    CREATE TABLE IF NOT EXISTS pp_esp_state (
-      device_id TEXT PRIMARY KEY,
-      esp_state TEXT NOT NULL DEFAULT 'STANDBY',
-      dist DOUBLE PRECISION NOT NULL DEFAULT 0,
-      baseline DOUBLE PRECISION NOT NULL DEFAULT 0,
-      delta DOUBLE PRECISION NOT NULL DEFAULT 0,
-      trig INTEGER NOT NULL DEFAULT 5,
-      echo INTEGER NOT NULL DEFAULT 17,
-      sensor_ok BOOLEAN,
-      cam_ok BOOLEAN,
-      heap_kb INTEGER,
-      rssi INTEGER,
-      ip_addr TEXT NOT NULL DEFAULT '',
-      rotate INTEGER NOT NULL DEFAULT 0,
-      repaired_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
-      last_photo_id BIGINT NOT NULL DEFAULT 0,
-      last_photo_trigger TEXT NOT NULL DEFAULT 'Menunggu snapshot OV7670',
-      last_photo_time TEXT NOT NULL DEFAULT '',
-      ai_ok BOOLEAN NOT NULL DEFAULT TRUE,
-      ai_is_package BOOLEAN,
-      ai_confidence DOUBLE PRECISION NOT NULL DEFAULT 0,
-      ai_label TEXT NOT NULL DEFAULT 'Menunggu foto',
-      ai_reason TEXT NOT NULL DEFAULT 'Cloud Vision AI + Viterbi Repair siap.',
-      ai_model TEXT NOT NULL DEFAULT 'deepseek-v4.1-flash',
-      ai_latency_ms INTEGER NOT NULL DEFAULT 0,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS pp_esp_commands (
-      id BIGSERIAL PRIMARY KEY,
-      device_id TEXT NOT NULL,
-      cmd TEXT NOT NULL,
-      note TEXT NOT NULL DEFAULT '',
-      consumed BOOLEAN NOT NULL DEFAULT FALSE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-  await sql`
-    CREATE INDEX IF NOT EXISTS idx_pp_esp_cmd_pending
-    ON pp_esp_commands (device_id, consumed, created_at)
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS pp_activity_logs (
-      id BIGSERIAL PRIMARY KEY,
-      username TEXT NOT NULL,
-      time_label TEXT NOT NULL,
-      title TEXT NOT NULL,
-      detail TEXT NOT NULL,
-      distance TEXT NOT NULL DEFAULT '-- cm',
-      status TEXT NOT NULL DEFAULT 'Info',
-      kind TEXT NOT NULL DEFAULT 'detect',
-      pill TEXT NOT NULL DEFAULT 'pill-info',
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS pp_ai_feedback (
-      id BIGSERIAL PRIMARY KEY,
-      username TEXT NOT NULL,
-      label TEXT NOT NULL,
-      is_package BOOLEAN NOT NULL,
-      note TEXT NOT NULL DEFAULT '',
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS pp_photos (
-      id BIGSERIAL PRIMARY KEY,
-      username TEXT NOT NULL,
-      trigger_label TEXT NOT NULL DEFAULT '',
-      ai_label TEXT NOT NULL DEFAULT '',
-      is_package BOOLEAN,
-      confidence DOUBLE PRECISION NOT NULL DEFAULT 0,
-      reason TEXT NOT NULL DEFAULT '',
-      image TEXT NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS live_photo_data TEXT NOT NULL DEFAULT ''`;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS live_photo_time TEXT NOT NULL DEFAULT ''`;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS live_photo_seq INTEGER NOT NULL DEFAULT 0`;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_lock BOOLEAN NOT NULL DEFAULT FALSE`;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_lock_dist DOUBLE PRECISION NOT NULL DEFAULT 0`;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_last_shift_dist DOUBLE PRECISION NOT NULL DEFAULT 0`;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_auth_until BIGINT NOT NULL DEFAULT 0`;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_alarm_until BIGINT NOT NULL DEFAULT 0`;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS pending_photo_kind TEXT NOT NULL DEFAULT ''`;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_live_on BOOLEAN NOT NULL DEFAULT TRUE`;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_live_last_ms BIGINT NOT NULL DEFAULT 0`;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cam_ref_grid TEXT NOT NULL DEFAULT ''`;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_lock_source TEXT NOT NULL DEFAULT ''`;
-  await sql`ALTER TABLE pp_esp_state ADD COLUMN IF NOT EXISTS cloud_empty_dist DOUBLE PRECISION NOT NULL DEFAULT 0`;
+  await Promise.all([
+    sql`
+      CREATE TABLE IF NOT EXISTS pp_esp_state (
+        device_id TEXT PRIMARY KEY,
+        esp_state TEXT NOT NULL DEFAULT 'STANDBY',
+        dist DOUBLE PRECISION NOT NULL DEFAULT 0,
+        baseline DOUBLE PRECISION NOT NULL DEFAULT 0,
+        delta DOUBLE PRECISION NOT NULL DEFAULT 0,
+        trig INTEGER NOT NULL DEFAULT 5,
+        echo INTEGER NOT NULL DEFAULT 17,
+        sensor_ok BOOLEAN,
+        cam_ok BOOLEAN,
+        heap_kb INTEGER,
+        rssi INTEGER,
+        ip_addr TEXT NOT NULL DEFAULT '',
+        rotate INTEGER NOT NULL DEFAULT 0,
+        repaired_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
+        last_photo_id BIGINT NOT NULL DEFAULT 0,
+        last_photo_trigger TEXT NOT NULL DEFAULT 'Menunggu snapshot OV7670',
+        last_photo_time TEXT NOT NULL DEFAULT '',
+        ai_ok BOOLEAN NOT NULL DEFAULT TRUE,
+        ai_is_package BOOLEAN,
+        ai_confidence DOUBLE PRECISION NOT NULL DEFAULT 0,
+        ai_label TEXT NOT NULL DEFAULT 'Menunggu foto',
+        ai_reason TEXT NOT NULL DEFAULT 'Cloud Vision AI + Viterbi Repair siap.',
+        ai_model TEXT NOT NULL DEFAULT 'deepseek-v4.1-flash',
+        ai_latency_ms INTEGER NOT NULL DEFAULT 0,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `,
+    sql`
+      CREATE TABLE IF NOT EXISTS pp_esp_commands (
+        id BIGSERIAL PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        cmd TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        consumed BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `,
+    sql`
+      CREATE TABLE IF NOT EXISTS pp_activity_logs (
+        id BIGSERIAL PRIMARY KEY,
+        username TEXT NOT NULL,
+        time_label TEXT NOT NULL,
+        title TEXT NOT NULL,
+        detail TEXT NOT NULL,
+        distance TEXT NOT NULL DEFAULT '-- cm',
+        status TEXT NOT NULL DEFAULT 'Info',
+        kind TEXT NOT NULL DEFAULT 'detect',
+        pill TEXT NOT NULL DEFAULT 'pill-info',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `,
+    sql`
+      CREATE TABLE IF NOT EXISTS pp_ai_feedback (
+        id BIGSERIAL PRIMARY KEY,
+        username TEXT NOT NULL,
+        label TEXT NOT NULL,
+        is_package BOOLEAN NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `,
+    sql`
+      CREATE TABLE IF NOT EXISTS pp_photos (
+        id BIGSERIAL PRIMARY KEY,
+        username TEXT NOT NULL,
+        trigger_label TEXT NOT NULL DEFAULT '',
+        ai_label TEXT NOT NULL DEFAULT '',
+        is_package BOOLEAN,
+        confidence DOUBLE PRECISION NOT NULL DEFAULT 0,
+        reason TEXT NOT NULL DEFAULT '',
+        image TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `,
+  ]);
+  await Promise.all([
+    sql`
+      CREATE INDEX IF NOT EXISTS idx_pp_esp_cmd_pending
+      ON pp_esp_commands (device_id, consumed, created_at)
+    `,
+    sql`
+      ALTER TABLE pp_esp_state
+        ADD COLUMN IF NOT EXISTS live_photo_data TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS live_photo_time TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS live_photo_seq INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS cloud_lock BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS cloud_lock_dist DOUBLE PRECISION NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS cloud_last_shift_dist DOUBLE PRECISION NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS cloud_auth_until BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS cloud_alarm_until BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS pending_photo_kind TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS cloud_live_on BOOLEAN NOT NULL DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS cloud_live_last_ms BIGINT NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS cam_ref_grid TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS cloud_lock_source TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS cloud_empty_dist DOUBLE PRECISION NOT NULL DEFAULT 0
+    `,
+  ]);
   espSchemaReady = true;
 }
 
@@ -796,7 +803,10 @@ export async function handleEspRequest(req, res, sql) {
       .toLowerCase()
       .replace(/[^a-z0-9_-]/g, "") || "paketproof-01";
 
-  await ensureEspSchema(sql);
+  // Hot paths (status & telemetry) skip DDL roundtrips; handler retries with ensureEspSchema if any table/column is missing
+  if (action !== "status" && action !== "telemetry") {
+    await ensureEspSchema(sql);
+  }
 
   if (req.method === "GET" && action === "photos") {
     const limit = Math.max(1, Math.min(30, Number(req.query?.limit || 24)));
@@ -844,15 +854,30 @@ export async function handleEspRequest(req, res, sql) {
   if (req.method === "GET" && action === "status") {
     const sincePhotoId = Number(req.query?.since_photo_id || 0);
     const sinceLiveSeq = Number(req.query?.since_live_seq || 0);
-    const [dev] = await sql`SELECT * FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1`;
-    const logs = await sql`
-      SELECT time_label AS time, title, detail, distance, status, kind, pill
-      FROM pp_activity_logs
-      WHERE username = ${DEVICE_USERNAME}
-      ORDER BY id DESC
-      LIMIT 30
-    `;
-    const [fbCnt] = await sql`SELECT COUNT(*)::int AS total FROM pp_ai_feedback`;
+    // Run all 3 reads IN PARALLEL & skip transferring 50KB live_photo_data when unchanged!
+    const [[dev], logs, [fbCnt]] = await Promise.all([
+      sql`
+        SELECT device_id, esp_state, dist, baseline, delta, trig, echo,
+               sensor_ok, cam_ok, heap_kb, rssi, ip_addr, rotate, repaired_pct,
+               last_photo_id, last_photo_trigger, last_photo_time,
+               ai_ok, ai_is_package, ai_confidence, ai_label, ai_reason, ai_model, ai_latency_ms,
+               live_photo_seq, live_photo_time, cloud_live_on,
+               cloud_lock, cloud_alarm_until, cloud_auth_until, updated_at,
+               CASE WHEN COALESCE(live_photo_seq, 0) > 0 AND COALESCE(live_photo_seq, 0) <> ${sinceLiveSeq}
+                    THEN live_photo_data ELSE '' END AS live_photo_data
+        FROM pp_esp_state
+        WHERE device_id = ${deviceId}
+        LIMIT 1
+      `,
+      sql`
+        SELECT time_label AS time, title, detail, distance, status, kind, pill
+        FROM pp_activity_logs
+        WHERE username = ${DEVICE_USERNAME}
+        ORDER BY id DESC
+        LIMIT 30
+      `,
+      sql`SELECT COUNT(*)::int AS total FROM pp_ai_feedback`,
+    ]);
 
     if (!dev) {
       return res.status(200).json({
@@ -975,12 +1000,30 @@ export async function handleEspRequest(req, res, sql) {
 
   if (action === "telemetry") {
     const body = await readJsonBody(req);
-    const [prev] = await sql`
-      SELECT esp_state, rotate, cloud_lock, cloud_lock_dist, cloud_last_shift_dist,
-             cloud_auth_until, cloud_alarm_until, pending_photo_kind, cloud_live_on,
-             cloud_live_last_ms, cam_ref_grid, cloud_lock_source, cloud_empty_dist
-      FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1
-    `;
+    // Fetch state and dequeue pending commands IN PARALLEL (cuts telemetry server latency in half!)
+    const [[prev], cmdRows] = await Promise.all([
+      sql`
+        SELECT esp_state, rotate, cloud_lock, cloud_lock_dist, cloud_last_shift_dist,
+               cloud_auth_until, cloud_alarm_until, pending_photo_kind, cloud_live_on,
+               cloud_live_last_ms, cam_ref_grid, cloud_lock_source, cloud_empty_dist
+        FROM pp_esp_state WHERE device_id = ${deviceId} LIMIT 1
+      `,
+      sql`
+        WITH picked AS (
+          SELECT id FROM pp_esp_commands
+          WHERE device_id = ${deviceId}
+            AND consumed = FALSE
+            AND created_at >= NOW() - INTERVAL '90 seconds'
+          ORDER BY id ASC
+          LIMIT 5
+        )
+        UPDATE pp_esp_commands c
+        SET consumed = TRUE
+        FROM picked
+        WHERE c.id = picked.id
+        RETURNING c.cmd
+      `,
+    ]);
     const rawState = String(body.state || prev?.esp_state || "STANDBY").slice(0, 32);
     const dist = Number(body.dist ?? 0);
     const baseline = Number(body.baseline ?? 0);
@@ -992,23 +1035,6 @@ export async function handleEspRequest(req, res, sql) {
     const heapKb = body.heap_kb === undefined || body.heap_kb === null ? null : Number(body.heap_kb);
     const rssi = body.rssi === undefined || body.rssi === null ? null : Number(body.rssi);
     const ipAddr = String(body.ip || body.ip_addr || "").slice(0, 64);
-
-    // Pick queued user commands first so Reset ('K') or Authorize ('I') take immediate priority
-    const cmdRows = await sql`
-      WITH picked AS (
-        SELECT id FROM pp_esp_commands
-        WHERE device_id = ${deviceId}
-          AND consumed = FALSE
-          AND created_at >= NOW() - INTERVAL '90 seconds'
-        ORDER BY id ASC
-        LIMIT 5
-      )
-      UPDATE pp_esp_commands c
-      SET consumed = TRUE
-      FROM picked
-      WHERE c.id = picked.id
-      RETURNING c.cmd
-    `;
     const userCmds = cmdRows.map((r) => String(r.cmd || "").slice(0, 1)).join("");
 
     // Zero-flash Cloud-Driven Smart Engine (works on already-glued ESP32 firmware!)
@@ -1125,43 +1151,45 @@ export async function handleEspRequest(req, res, sql) {
       }
     }
 
-    await sql`
-      INSERT INTO pp_esp_state (
-        device_id, esp_state, dist, baseline, delta, trig, echo,
-        sensor_ok, cam_ok, heap_kb, rssi, ip_addr,
-        cloud_lock, cloud_lock_dist, cloud_last_shift_dist,
-        cloud_auth_until, cloud_alarm_until, pending_photo_kind, cloud_live_last_ms,
-        cloud_lock_source, cloud_empty_dist, updated_at
-      ) VALUES (
-        ${deviceId}, ${effectiveState}, ${dist}, ${baseline}, ${delta}, ${trig}, ${echo},
-        ${sensorOk}, ${camOk}, ${heapKb}, ${rssi}, ${ipAddr},
-        ${cloudLock}, ${cloudLockDist}, ${cloudLastShiftDist},
-        ${cloudAuthUntil}, ${cloudAlarmUntil}, ${pendingPhotoKind}, ${cloudLiveLastMs},
-        ${cloudLockSource}, ${cloudEmptyDist}, NOW()
-      )
-      ON CONFLICT (device_id) DO UPDATE SET
-        esp_state = EXCLUDED.esp_state,
-        dist = EXCLUDED.dist,
-        baseline = EXCLUDED.baseline,
-        delta = EXCLUDED.delta,
-        trig = EXCLUDED.trig,
-        echo = EXCLUDED.echo,
-        sensor_ok = COALESCE(EXCLUDED.sensor_ok, pp_esp_state.sensor_ok),
-        cam_ok = COALESCE(EXCLUDED.cam_ok, pp_esp_state.cam_ok),
-        heap_kb = COALESCE(EXCLUDED.heap_kb, pp_esp_state.heap_kb),
-        rssi = COALESCE(EXCLUDED.rssi, pp_esp_state.rssi),
-        ip_addr = CASE WHEN EXCLUDED.ip_addr <> '' THEN EXCLUDED.ip_addr ELSE pp_esp_state.ip_addr END,
-        cloud_lock = EXCLUDED.cloud_lock,
-        cloud_lock_dist = EXCLUDED.cloud_lock_dist,
-        cloud_last_shift_dist = EXCLUDED.cloud_last_shift_dist,
-        cloud_auth_until = EXCLUDED.cloud_auth_until,
-        cloud_alarm_until = EXCLUDED.cloud_alarm_until,
-        pending_photo_kind = EXCLUDED.pending_photo_kind,
-        cloud_live_last_ms = EXCLUDED.cloud_live_last_ms,
-        cloud_lock_source = EXCLUDED.cloud_lock_source,
-        cloud_empty_dist = EXCLUDED.cloud_empty_dist,
-        updated_at = NOW()
-    `;
+    const writePromises = [
+      sql`
+        INSERT INTO pp_esp_state (
+          device_id, esp_state, dist, baseline, delta, trig, echo,
+          sensor_ok, cam_ok, heap_kb, rssi, ip_addr,
+          cloud_lock, cloud_lock_dist, cloud_last_shift_dist,
+          cloud_auth_until, cloud_alarm_until, pending_photo_kind, cloud_live_last_ms,
+          cloud_lock_source, cloud_empty_dist, updated_at
+        ) VALUES (
+          ${deviceId}, ${effectiveState}, ${dist}, ${baseline}, ${delta}, ${trig}, ${echo},
+          ${sensorOk}, ${camOk}, ${heapKb}, ${rssi}, ${ipAddr},
+          ${cloudLock}, ${cloudLockDist}, ${cloudLastShiftDist},
+          ${cloudAuthUntil}, ${cloudAlarmUntil}, ${pendingPhotoKind}, ${cloudLiveLastMs},
+          ${cloudLockSource}, ${cloudEmptyDist}, NOW()
+        )
+        ON CONFLICT (device_id) DO UPDATE SET
+          esp_state = EXCLUDED.esp_state,
+          dist = EXCLUDED.dist,
+          baseline = EXCLUDED.baseline,
+          delta = EXCLUDED.delta,
+          trig = EXCLUDED.trig,
+          echo = EXCLUDED.echo,
+          sensor_ok = COALESCE(EXCLUDED.sensor_ok, pp_esp_state.sensor_ok),
+          cam_ok = COALESCE(EXCLUDED.cam_ok, pp_esp_state.cam_ok),
+          heap_kb = COALESCE(EXCLUDED.heap_kb, pp_esp_state.heap_kb),
+          rssi = COALESCE(EXCLUDED.rssi, pp_esp_state.rssi),
+          ip_addr = CASE WHEN EXCLUDED.ip_addr <> '' THEN EXCLUDED.ip_addr ELSE pp_esp_state.ip_addr END,
+          cloud_lock = EXCLUDED.cloud_lock,
+          cloud_lock_dist = EXCLUDED.cloud_lock_dist,
+          cloud_last_shift_dist = EXCLUDED.cloud_last_shift_dist,
+          cloud_auth_until = EXCLUDED.cloud_auth_until,
+          cloud_alarm_until = EXCLUDED.cloud_alarm_until,
+          pending_photo_kind = EXCLUDED.pending_photo_kind,
+          cloud_live_last_ms = EXCLUDED.cloud_live_last_ms,
+          cloud_lock_source = EXCLUDED.cloud_lock_source,
+          cloud_empty_dist = EXCLUDED.cloud_empty_dist,
+          updated_at = NOW()
+      `,
+    ];
 
     if (!prev || prev.esp_state !== effectiveState) {
       const pillMap = {
@@ -1174,20 +1202,23 @@ export async function handleEspRequest(req, res, sql) {
         ALARM: ["Paket Diambil Tanpa Izin!", "Alarm", "alert", "pill-danger"],
       };
       const [titleTxt, stLbl, kind, pill] = pillMap[effectiveState] || [`Status: ${effectiveState}`, effectiveState, "detect", "pill-info"];
-      await sql`
-        INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
-        VALUES (
-          ${DEVICE_USERNAME},
-          ${nowWibTime()},
-          ${titleTxt},
-          ${`Jarak sensor: ${fmtDist(dist, baseline, sensorOk)} (Wi-Fi).`},
-          ${fmtDist(dist, baseline, sensorOk)},
-          ${stLbl},
-          ${kind},
-          ${pill}
-        )
-      `;
+      writePromises.push(
+        sql`
+          INSERT INTO pp_activity_logs (username, time_label, title, detail, distance, status, kind, pill)
+          VALUES (
+            ${DEVICE_USERNAME},
+            ${nowWibTime()},
+            ${titleTxt},
+            ${`Jarak sensor: ${fmtDist(dist, baseline, sensorOk)} (Wi-Fi).`},
+            ${fmtDist(dist, baseline, sensorOk)},
+            ${stLbl},
+            ${kind},
+            ${pill}
+          )
+        `
+      );
     }
+    await Promise.all(writePromises);
 
     const cmds = (userCmds + autoCmds).slice(0, 15);
     const rotate = Number(prev?.rotate || 0);
@@ -1688,7 +1719,17 @@ export default async function handler(req, res) {
 
   try {
     const sql = neon(connUrl);
-    return await handleEspRequest(req, res, sql);
+    try {
+      return await handleEspRequest(req, res, sql);
+    } catch (innerErr) {
+      const code = String(innerErr?.code || "");
+      if (code === "42P01" || code === "42703") {
+        espSchemaReady = false;
+        await ensureEspSchema(sql);
+        return await handleEspRequest(req, res, sql);
+      }
+      throw innerErr;
+    }
   } catch (err) {
     return res.status(500).json({ ok: false, error: `Kesalahan /api/esp: ${err?.message || err}` });
   }

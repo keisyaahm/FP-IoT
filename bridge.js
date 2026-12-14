@@ -607,19 +607,29 @@
     pollTimer = setInterval(pollStatus, 350);
   }
 
+  let cloudPollBusy = false;
   async function pollCloudEspStatus() {
-    if (backendAvailable || !neonAvailable || !authToken) return;
+    if (backendAvailable || !neonAvailable || !authToken || cloudPollBusy) return;
+    cloudPollBusy = true;
     try {
       const r = await fetch(`/api/esp?action=status&since_photo_id=${lastCloudPhotoId}&since_live_seq=${lastLiveSeq}`, { cache: 'no-store' });
       const j = await r.json();
       if (j.ok && j.data) mapEspStateToUI(j.data);
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      cloudPollBusy = false;
+    }
   }
 
   function startCloudEspPolling() {
-    if (cloudPollTimer) clearInterval(cloudPollTimer);
-    pollCloudEspStatus();
-    cloudPollTimer = setInterval(pollCloudEspStatus, 500);
+    if (cloudPollTimer) clearTimeout(cloudPollTimer);
+    const tick = async () => {
+      await pollCloudEspStatus();
+      if (!backendAvailable && neonAvailable && authToken) {
+        cloudPollTimer = setTimeout(tick, 250);
+      }
+    };
+    tick();
   }
 
   async function sendEspCommand(cmd, note, silent = false) {
