@@ -560,13 +560,11 @@
         state.activities = data.logs;
       }
 
-      // Live push notification when real ESP32 state transitions (paket hilang/alarm atau paket masuk)
-      if (lastNotifiedEspState && lastNotifiedEspState !== es) {
-        if (es === 'ALARM' && typeof addNotif === 'function') {
-          addNotif('Paket Diambil Tanpa Izin!', 'Alarm di kotak berbunyi dan kamera menyimpan foto bukti.', 'pill-danger', 'Alarm');
-        } else if (es === 'PROTECTED' && typeof addNotif === 'function') {
-          addNotif('Ada Paket Baru di Kotak', 'Kamera sudah memotret dan kotak mulai menjaga paket Anda.', 'pill-parcel', 'Dijaga');
-        }
+      // Live push notification & siren when real ESP32 state transitions (paket hilang/alarm atau paket masuk)
+      if (es === 'ALARM' && lastNotifiedEspState !== 'ALARM' && typeof addNotif === 'function') {
+        addNotif('Paket Diambil Tanpa Izin!', 'Alarm di kotak berbunyi dan kamera menyimpan foto bukti.', 'pill-danger', 'Alarm');
+      } else if (lastNotifiedEspState && lastNotifiedEspState !== es && es === 'PROTECTED' && typeof addNotif === 'function') {
+        addNotif('Ada Paket Baru di Kotak', 'Kamera sudah memotret dan kotak mulai menjaga paket Anda.', 'pill-parcel', 'Dijaga');
       }
       lastNotifiedEspState = es;
       wasLiveBefore = true;
@@ -606,7 +604,7 @@
   function startPolling() {
     if (pollTimer) clearInterval(pollTimer);
     pollStatus();
-    pollTimer = setInterval(pollStatus, 1300);
+    pollTimer = setInterval(pollStatus, 350);
   }
 
   async function pollCloudEspStatus() {
